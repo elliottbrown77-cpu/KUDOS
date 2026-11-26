@@ -18,6 +18,7 @@ const state = {
   challengeFilter: 'all',
   progressMode: 'team',
   reportChallengeKey: '',
+  reportView: 'dashboard',
   lastDataRefreshAt: null,
   data: null,
   notice: '',
@@ -1027,6 +1028,136 @@ function reportProgressBar(value){
   return `<div class="report-track"><span style="width:${clamp(Number(value||0)*100,0,100)}%"></span></div>`;
 }
 function reportsView(){
+  const dashboard=state.reportView==='dashboard';
+  return `<div class="section-title"><h2>Reports</h2><p>Individual contribution and team standings</p></div>
+    <div class="report-view-switch" role="group" aria-label="Report view">
+      <button class="btn ${dashboard?'navy':'ghost'}" type="button" data-report-view="dashboard" aria-pressed="${dashboard}">Dashboard</button>
+      <button class="btn ${dashboard?'ghost':'navy'}" type="button" data-report-view="details" aria-pressed="${!dashboard}">Detailed reports</button>
+    </div>
+    ${reportsFreshness()}
+    ${dashboard?reportsDashboard():detailedReportsView()}`;
+}
+
+const dashboardCategories=[
+  {name:'Cycle',match:/\b(cycl\w*|bik\w*)\b/i,distance:true},
+  {name:'Row',match:/\brow(?:s|ing)?\b/i,distance:true},
+  {name:'Run',match:/\b(run(?:s|ning)?|jog\w*)\b/i,distance:true},
+  {name:'Walk',match:/\bwalk\w*\b/i,distance:true},
+  {name:'Learn',match:/\b(learn\w*|share|brief\w*)\b/i},
+  {name:'Sleep',match:/\b(sleep\w*|recovery nights?)\b/i}
+];
+
+function dashboardChallengePoints(value,challenge){
+  return Number(challenge.target)>0 ? clamp(value/Number(challenge.target)*1000,0,100) : 0;
+}
+
+function dashboardPeriodScores(challenges,day){
+  const entries=state.mode==='demo'
+    ? state.data.progress.map(e=>({...e,entry_date:e.date,daily_value:e.value}))
+    : state.data.progressHistory||[];
+  const profiles=new Map(state.data.profiles.map(p=>[p.id,p]));
+  const totals=new Map();
+  const daily=new Map();
+  const monthly=new Map();
+  const teams=new Map();
+  const month=day.slice(0,7);
+  const add=(map,id,value)=>map.set(id,(map.get(id)||0)+value);
+  for(const entry of [...entries].sort((a,b)=>String(a.entry_date).localeCompare(String(b.entry_date)))){
+    const challenge=challenges.get(entry.challenge_id);
+    if(!challenge||!profiles.has(entry.profile_id)||!entry.entry_date||entry.entry_date>day) continue;
+    if(entry.entry_date<challenge.start_date||entry.entry_date>challenge.end_date) continue;
+    const key=JSON.stringify([entry.profile_id,entry.challenge_id]);
+    const previous=totals.get(key)||0;
+    const current=previous+Number(entry.daily_value||0);
+    totals.set(key,current);
+    const earned=dashboardChallengePoints(current,challenge)-dashboardChallengePoints(previous,challenge);
+    if(entry.entry_date===day) add(daily,entry.profile_id,earned);
+    if(entry.entry_date.startsWith(month)){
+      add(monthly,entry.profile_id,earned);
+      add(teams,challenge.team_id,earned);
+    }
+  }
+  return {daily,monthly,teams};
+}
+
+function dashboardChart(title,caption,teams,series){
+  const rows=teams.map(t=>{
+    const values=series.map(s=>Math.max(0,s.values.get(t.id)||0));
+    return {name:t.name,values,total:values.reduce((sum,value)=>sum+value,0)};
+  }).sort((a,b)=>b.total-a.total||a.name.localeCompare(b.name));
+  const max=Math.max(0,...rows.map(r=>r.total));
+  return `<section class="dashboard-panel dashboard-chart">
+    <header><h3>${esc(title)}</h3></header>
+    <div class="dashboard-chart-body"><p class="help">${esc(caption)}</p>
+    ${max>0?`<ul class="dashboard-legend">${series.map((s,i)=>`<li><span class="dashboard-series-${i}"></span>${esc(s.name)}</li>`).join('')}</ul>
+    <ul class="dashboard-bars">${rows.map(r=>{
+      const description=series.map((s,i)=>`${s.name} ${fmt(r.values[i])}`).join(', ');
+      return `<li><span>${esc(r.name)}</span><div class="dashboard-bar" role="img" aria-label="${esc(description)}" title="${esc(description)}">${r.values.map((value,i)=>`<span class="dashboard-series-${i}" style="width:${value/max*100}%"></span>`).join('')}</div><strong>${fmt(r.total)}</strong></li>`;
+    }).join('')}</ul>`:'<p class="help dashboard-empty">No activity recorded yet.</p>'}
+    </div></section>`;
+}
+
+function reportsDashboard(){
+  const {teams,profiles}=state.data;
+  const challenges=new Map(state.data.challenges.filter(c=>c.active!==false&&c.source_type==='progress').map(c=>[c.id,c]));
+  const period=dashboardPeriodScores(challenges,today());
+  const overall=new Map(teams.map(t=>[t.id,teamScore(t.id)]));
+  const best=(items,values)=>{
+    const rows=items.map(x=>({name:x.name,points:values.get(x.id)||0})).filter(x=>x.points>0)
+      .sort((a,b)=>b.points-a.points||a.name.localeCompare(b.name));
+    return rows.length?{name:rows.filter(x=>x.points===rows[0].points).map(x=>x.name).join(' / '),points:rows[0].points}:null;
+  };
+  const cards=[
+    ['Today’s top contributor',best(profiles,period.daily),'Challenge points'],
+    ['This month’s top contributor',best(profiles,period.monthly),'Challenge points'],
+    ['This month’s best team',best(teams,period.teams),'Challenge points'],
+    ['Overall best team',best(teams,overall),'KUDOS points']
+  ];
+  const innovations=new Map(teams.map(t=>[t.id,0]));
+  const innovationScores=new Map((state.data.profileScores||[]).map(row=>[row.profile_id,Number(row.innovation_points||0)]));
+  for(const p of profiles){
+    const count=(state.mode==='demo'?scoreBreakdown(p.id).innovation:innovationScores.get(p.id)||0)/20;
+    innovations.set(p.team_id,(innovations.get(p.team_id)||0)+count);
+  }
+  const series=dashboardCategories.map(category=>({...category,values:new Map(),people:new Map(),hasChallenge:false}));
+  const profileTotals=new Map((state.data.profileTotals||[]).map(row=>[
+    JSON.stringify([row.profile_id,row.challenge_id]), Number(row.contribution||0)
+  ]));
+  for(const challenge of challenges.values()){
+    const category=series.find(c=>c.match.test(challenge.title));
+    if(!category) continue;
+    const isKm=/^(km|kilomet(?:re|er)s?)$/i.test(String(challenge.unit).trim());
+    category.hasChallenge ||= !category.distance||isKm;
+    for(const p of profiles){
+      if(p.team_id!==challenge.team_id) continue;
+      const contribution=state.mode==='demo'?personalContribution(p.id,challenge):
+        profileTotals.get(JSON.stringify([p.id,challenge.id]))||0;
+      const points=dashboardChallengePoints(contribution,challenge);
+      category.values.set(challenge.team_id,(category.values.get(challenge.team_id)||0)+points);
+      const value=category.distance?(isKm?contribution:0):points;
+      if(value>0) category.people.set(p,(category.people.get(p)||0)+value);
+    }
+  }
+  const leaderboards=series.map(category=>{
+    const unit=category.distance?'km':'pts';
+    const leaders=[...category.people].sort(([a,x],[b,y])=>y-x||a.name.localeCompare(b.name)).slice(0,5);
+    return `<section class="dashboard-panel"><header><h3>${category.name}</h3><span>${category.distance?'Distance (km)':'Score'}</span></header>
+    ${leaders.length?`<ol class="dashboard-leaders">${leaders.map(([p,value],i)=>`<li>${rankPill(i+1)}<span>${esc(p.name)}</span><strong>${fmt(value)} ${unit}</strong></li>`).join('')}</ol>`
+      :`<p class="help dashboard-empty">${category.hasChallenge?'No contributions yet.':category.distance?'No active challenge measured in km.':'No active challenge in this category.'}</p>`}</section>`;
+  });
+  return `<section class="reports-dashboard" aria-label="Reports dashboard">
+    <div class="dashboard-summary">${cards.map(([label,leader,metric])=>`<section class="card"><h3>${label}</h3>
+      <strong>${leader?esc(leader.name):'No leader yet'}</strong>
+      <span>${leader?`${fmt(leader.points)} · `:''}${metric}</span></section>`).join('')}</div>
+    <div class="dashboard-grid">${leaderboards.slice(0,3).join('')}
+      ${dashboardChart('Team points by category','Points from the six dashboard challenge categories.',teams,series)}
+      ${leaderboards.slice(3).join('')}
+      ${dashboardChart('Innovation ideas by team','Total ideas in the current KUDOS scoring period.',teams,[{name:'Ideas',values:innovations}])}
+    </div>
+  </section>`;
+}
+
+function detailedReportsView(){
   const groups=challengeGroups();
   if(!state.reportChallengeKey && groups.length) state.reportChallengeKey=groups[0].key;
   const selected=groups.find(g=>g.key===state.reportChallengeKey)||groups[0];
@@ -1048,9 +1179,6 @@ function reportsView(){
   const reportReconciled=recordedValue===null||
     Math.abs(recordedValue-combinedTotal)<0.00001;
   const distinctContributors=selected?groupTopIndividuals(selected,99999).length:0;
-  const lastRefresh=state.lastDataRefreshAt
-    ? new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}).format(new Date(state.lastDataRefreshAt))
-    : 'Not yet refreshed';
   const topOverall=topKudosIndividuals(5);
   const groupOptions=groups.map(g=>`<option value="${esc(g.key)}" ${g.key===selected?.key?'selected':''}>${esc(g.title)} — ${esc(g.unit)}</option>`).join('');
 
@@ -1066,9 +1194,7 @@ function reportsView(){
 
   const topOverallRows=topOverall.map((r,i)=>`<tr><td>${rankPill(i+1)}</td><td><strong>${esc(r.name)}</strong><div class="help">${esc(r.team)}</div></td><td>${kudosRankTag(r.profile_id,true)}</td><td class="num"><strong>${fmt(r.score)}</strong></td></tr>`).join('');
 
-  return `<div class="section-title"><h2>Reports</h2><p>Individual contribution and team standings</p></div>
-  <div class="card report-freshness" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px"><span class="help">Live database report • Refreshed ${esc(lastRefresh)} (UK time)</span><button class="btn ghost compact" type="button" id="refreshReports">Refresh live report</button></div>
-  <div class="report-intro card"><div><strong>How the overall lead is calculated</strong><div class="help">Overall challenge position uses each team's average percentage completion across its active challenges, capped at 100% per challenge. KUDOS points are shown separately.</div></div></div>
+  return `<div class="report-intro card"><div><strong>How the overall lead is calculated</strong><div class="help">Overall challenge position uses each team's average percentage completion across its active challenges, capped at 100% per challenge. KUDOS points are shown separately.</div></div></div>
 
   <div class="section-title"><h2>Overall team standings</h2><p>Challenge performance and KUDOS score</p></div>
   <div class="grid two">
@@ -1090,6 +1216,13 @@ function reportsView(){
   <div class="notice" style="margin-top:14px">Challenge comparisons use the shared challenge-group ID when available. For older challenges without a group ID, matching name, unit and contribution type are used.</div>`;
 }
 
+
+function reportsFreshness(){
+  const lastRefresh=state.lastDataRefreshAt
+    ? new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}).format(new Date(state.lastDataRefreshAt))
+    : 'Not yet refreshed';
+  return `<div class="card report-freshness" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px"><span class="help">Live database report • Refreshed ${esc(lastRefresh)} (UK time)</span><button class="btn ghost compact" type="button" id="refreshReports">Refresh live report</button></div>`;
+}
 
 function contributionStatusLabel(status){
   return ({
@@ -1374,7 +1507,7 @@ function animateHomeMetricNumbers(){
 
 function page(){
   const views={home:homeView,challenges:challengesView,log:()=>logView(),progress:progressView,reports:reportsView,safetylog:safetyLogView,contribute:contributeView,rep:repView};
-  return `<div class="app-shell">${header()}<main>${state.notice?`<div class="notice ${state.notice.startsWith('Saved')?'success':''}">${esc(state.notice)}</div>`:''}${views[state.view]()}</main>${nav()}</div>`;
+  return `<div class="app-shell">${header()}<main class="${state.view==='reports'&&state.reportView==='dashboard'?'dashboard-main':''}">${state.notice?`<div class="notice ${state.notice.startsWith('Saved')?'success':''}">${esc(state.notice)}</div>`:''}${views[state.view]()}</main>${nav()}</div>`;
 }
 function render(extra=''){
   if(!state.data){ document.getElementById('app').innerHTML='<div class="empty">Loading KUDOS…</div>'; return; }
@@ -1588,6 +1721,11 @@ async function deleteAdminEntry(type,id){
 }
 
 function bind(){
+  document.querySelectorAll('[data-report-view]').forEach(button=>button.onclick=()=>{
+    state.reportView=button.dataset.reportView;
+    render();
+    document.querySelector(`[data-report-view="${state.reportView}"]`)?.focus();
+  });
   document.querySelectorAll('[data-view]').forEach(b=>b.onclick=async()=>{
     const next=b.dataset.view;
     state.view=next;state.notice='';
