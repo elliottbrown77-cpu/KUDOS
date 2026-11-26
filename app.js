@@ -19,6 +19,7 @@ const state = {
   progressMode: 'team',
   reportChallengeKey: '',
   reportView: 'dashboard',
+  reportDisplay: false,
   lastDataRefreshAt: null,
   data: null,
   notice: '',
@@ -275,8 +276,8 @@ async function refresh(){
     state.data.contributionFollowups = state.profileId ? await loadContributorFollowups(state.profileId) : [];
     render();
 
-    // First use on a browser/device: require an explicit profile choice or profile creation.
-    if(!currentProfile()){
+    // Full-screen reports can keep running if the saved profile is retired.
+    if(!currentProfile() && !state.reportDisplay){
       showModal(profileModal(true));
     }
   }catch(e){
@@ -1029,10 +1030,17 @@ function reportProgressBar(value){
 }
 function reportsView(){
   const dashboard=state.reportView==='dashboard';
+  if(state.reportDisplay) return `<div class="dashboard-display-heading">
+      <h2>Reports Dashboard</h2>
+      <button class="btn ghost compact" type="button" data-action="reportDisplay">Exit full screen</button>
+    </div>
+    ${reportsFreshness()}
+    ${reportsDashboard()}`;
   return `<div class="section-title"><h2>Reports</h2><p>Individual contribution and team standings</p></div>
     <div class="report-view-switch" role="group" aria-label="Report view">
       <button class="btn ${dashboard?'navy':'ghost'}" type="button" data-report-view="dashboard" aria-pressed="${dashboard}">Dashboard</button>
       <button class="btn ${dashboard?'ghost':'navy'}" type="button" data-report-view="details" aria-pressed="${!dashboard}">Detailed reports</button>
+      ${dashboard?'<button class="btn ghost" type="button" data-action="reportDisplay">Full screen</button>':''}
     </div>
     ${reportsFreshness()}
     ${dashboard?reportsDashboard():detailedReportsView()}`;
@@ -1042,7 +1050,7 @@ const dashboardCategories=[
   {name:'Cycle',match:/\b(cycl\w*|bik\w*)\b/i,distance:true},
   {name:'Row',match:/\brow(?:s|ing)?\b/i,distance:true},
   {name:'Run',match:/\b(run(?:s|ning)?|jog\w*)\b/i,distance:true},
-  {name:'Walk',match:/\bwalk\w*\b/i,distance:true},
+  {name:'Walk',match:/\bwalk\w*\b/i,steps:true},
   {name:'Learn',match:/\b(learn\w*|share|brief\w*)\b/i},
   {name:'Sleep',match:/\b(sleep\w*|recovery nights?)\b/i}
 ];
@@ -1126,24 +1134,27 @@ function reportsDashboard(){
   for(const challenge of challenges.values()){
     const category=series.find(c=>c.match.test(challenge.title));
     if(!category) continue;
-    const isKm=/^(km|kilomet(?:re|er)s?)$/i.test(String(challenge.unit).trim());
-    category.hasChallenge ||= !category.distance||isKm;
+    const unit=String(challenge.unit).trim();
+    const usesRecordedValue=category.distance||category.steps;
+    const hasMatchingUnit=category.steps?/^steps?$/i.test(unit):/^(km|kilomet(?:re|er)s?)$/i.test(unit);
+    category.hasChallenge ||= !usesRecordedValue||hasMatchingUnit;
     for(const p of profiles){
       if(p.team_id!==challenge.team_id) continue;
       const contribution=state.mode==='demo'?personalContribution(p.id,challenge):
         profileTotals.get(JSON.stringify([p.id,challenge.id]))||0;
       const points=dashboardChallengePoints(contribution,challenge);
       category.values.set(challenge.team_id,(category.values.get(challenge.team_id)||0)+points);
-      const value=category.distance?(isKm?contribution:0):points;
+      const value=usesRecordedValue?(hasMatchingUnit?contribution:0):points;
       if(value>0) category.people.set(p,(category.people.get(p)||0)+value);
     }
   }
   const leaderboards=series.map(category=>{
-    const unit=category.distance?'km':'pts';
+    const unit=category.steps?'steps':category.distance?'km':'pts';
+    const label=category.steps?'Steps':category.distance?'Distance (km)':'Score';
     const leaders=[...category.people].sort(([a,x],[b,y])=>y-x||a.name.localeCompare(b.name)).slice(0,5);
-    return `<section class="dashboard-panel"><header><h3>${category.name}</h3><span>${category.distance?'Distance (km)':'Score'}</span></header>
+    return `<section class="dashboard-panel"><header><h3>${category.name}</h3><span>${label}</span></header>
     ${leaders.length?`<ol class="dashboard-leaders">${leaders.map(([p,value],i)=>`<li>${rankPill(i+1)}<span>${esc(p.name)}</span><strong>${fmt(value)} ${unit}</strong></li>`).join('')}</ol>`
-      :`<p class="help dashboard-empty">${category.hasChallenge?'No contributions yet.':category.distance?'No active challenge measured in km.':'No active challenge in this category.'}</p>`}</section>`;
+      :`<p class="help dashboard-empty">${category.hasChallenge?'No contributions yet.':category.steps||category.distance?`No active challenge measured in ${unit}.`:'No active challenge in this category.'}</p>`}</section>`;
   });
   return `<section class="reports-dashboard" aria-label="Reports dashboard">
     <div class="dashboard-summary">${cards.map(([label,leader,metric])=>`<section class="card"><h3>${label}</h3>
@@ -1221,7 +1232,51 @@ function reportsFreshness(){
   const lastRefresh=state.lastDataRefreshAt
     ? new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}).format(new Date(state.lastDataRefreshAt))
     : 'Not yet refreshed';
-  return `<div class="card report-freshness" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px"><span class="help">Live database report • Refreshed ${esc(lastRefresh)} (UK time)</span><button class="btn ghost compact" type="button" id="refreshReports">Refresh live report</button></div>`;
+  return `<div class="card report-freshness" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px"><span class="help">Live database report • Refreshed ${esc(lastRefresh)} (UK time)${state.reportDisplay?' • Auto-refresh about every minute':''}</span><button class="btn ghost compact" type="button" id="refreshReports">Refresh live report</button></div>`;
+}
+
+let reportWakeLock=null;
+let reportWakeLockPending=false;
+
+async function keepReportScreenAwake(){
+  if(!state.reportDisplay||document.hidden||!navigator.wakeLock||reportWakeLockPending||
+      (reportWakeLock&&!reportWakeLock.released)) return;
+  reportWakeLockPending=true;
+  try{
+    const lock=await navigator.wakeLock.request('screen');
+    if(!state.reportDisplay||document.hidden) await lock.release();
+    else reportWakeLock=lock;
+  }catch{
+    // Browser or device policy may prevent a wake lock.
+  }finally{
+    reportWakeLockPending=false;
+  }
+}
+
+function setReportDisplay(enabled){
+  state.reportDisplay=enabled;
+  document.getElementById('app').classList.toggle('dashboard-display',enabled);
+  if(!enabled){
+    void reportWakeLock?.release().catch(()=>{});
+    reportWakeLock=null;
+  }
+  render();
+  document.querySelector('[data-action="reportDisplay"]')?.focus({preventScroll:true});
+}
+
+async function toggleReportDisplay(){
+  const app=document.getElementById('app');
+  if(state.reportDisplay){
+    if(document.fullscreenElement===app) await document.exitFullscreen().catch(()=>{});
+    if(state.reportDisplay) setReportDisplay(false);
+    return;
+  }
+  // Keep the fullscreen element stable because refresh() replaces its children.
+  const fullscreen=app.requestFullscreen?.();
+  setReportDisplay(true);
+  void keepReportScreenAwake();
+  // The app still fills the window when browser fullscreen is unavailable.
+  await fullscreen?.catch(()=>{});
 }
 
 function contributionStatusLabel(status){
@@ -1721,6 +1776,7 @@ async function deleteAdminEntry(type,id){
 }
 
 function bind(){
+  document.querySelector('[data-action="reportDisplay"]')?.addEventListener('click',toggleReportDisplay);
   document.querySelectorAll('[data-report-view]').forEach(button=>button.onclick=()=>{
     state.reportView=button.dataset.reportView;
     render();
@@ -1834,14 +1890,30 @@ function bind(){
   document.getElementById('modal')?.addEventListener('click',e=>{if(e.target.id==='modal' && currentProfile())closeModal()});
 }
 
-window.addEventListener('focus',()=>{
-  if((state.view==='reports'||state.view==='safetylog') && state.mode==='supabase' &&
-      Date.now()-Number(state.lastDataRefreshAt||0)>60000)void refresh();
+document.addEventListener('fullscreenchange',()=>{
+  if(state.reportDisplay&&!document.fullscreenElement) setReportDisplay(false);
 });
-// Revalidate an open Reports tab every minute, without disrupting other views.
-window.setInterval(()=>{
-  if((state.view==='reports'||state.view==='safetylog') && state.mode==='supabase' && !document.hidden &&
-      Date.now()-Number(state.lastDataRefreshAt||0)>60000)void refresh();
-},30000);
+document.addEventListener('keydown',event=>{
+  if(event.key==='Escape'&&state.reportDisplay&&!document.fullscreenElement) setReportDisplay(false);
+});
+let liveReportRefreshPending=false;
+async function refreshVisibleReports(){
+  if(document.hidden||liveReportRefreshPending||state.mode!=='supabase'||
+      !['reports','safetylog'].includes(state.view)||
+      Date.now()-Number(state.lastDataRefreshAt||0)<60000) return;
+  liveReportRefreshPending=true;
+  try{
+    await refresh();
+  }finally{
+    liveReportRefreshPending=false;
+  }
+}
+window.addEventListener('focus',refreshVisibleReports);
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden) return;
+  void keepReportScreenAwake();
+  void refreshVisibleReports();
+});
+window.setInterval(refreshVisibleReports,15000);
 if('serviceWorker' in navigator) navigator.serviceWorker.register('./service-worker.js?v=static-only-v20-20261106', {updateViaCache:'none'}).catch(()=>{});
 refresh();

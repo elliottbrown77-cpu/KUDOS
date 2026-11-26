@@ -76,6 +76,14 @@ main{max-width:1120px;margin:0 auto;padding:18px 16px 40px}
 .report-intro{border-left:5px solid var(--sand)}
 .report-view-switch{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}
 .dashboard-main{max-width:1540px}
+#app.dashboard-display{position:fixed;inset:0;z-index:10001;overflow:auto;background:var(--paper)}
+.dashboard-display .app-shell{padding-bottom:0}
+.dashboard-display .dashboard-main{max-width:none;padding:16px clamp(14px,2vw,36px) 24px}
+.dashboard-display .topbar{position:static}
+.dashboard-display .bottom-nav,.dashboard-display .profile-chip{display:none}
+.dashboard-display-heading{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin:0 0 8px}
+.dashboard-display-heading h2{margin:0;color:var(--navy)}
+.dashboard-display .report-freshness{padding:6px 12px}
 .dashboard-summary,.dashboard-grid{display:grid;gap:14px}
 .dashboard-summary{grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:14px}
 .dashboard-summary .card{display:grid;align-content:start;gap:7px;margin:0;background:#edf2f5;border-top:4px solid var(--sand)}
