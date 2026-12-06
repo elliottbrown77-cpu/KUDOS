@@ -1032,7 +1032,11 @@ function reportsView(){
   const dashboard=state.reportView==='dashboard';
   if(state.reportDisplay) return `<div class="dashboard-display-heading">
       <h2>Reports Dashboard</h2>
-      <button class="btn ghost compact" type="button" data-action="reportDisplay">Exit full screen</button>
+      <div class="dashboard-display-actions">
+        ${fireTvVideo?`<span id="fireTvStatus" class="help" role="status"></span>
+          <button class="btn ghost compact" type="button" data-action="retryFireTv" hidden>Play loop</button>`:'<button class="btn ghost compact" type="button" data-action="fireTv">Fire TV mode</button>'}
+        <button class="btn ghost compact" type="button" data-action="reportDisplay">Exit full screen</button>
+      </div>
     </div>
     ${reportsFreshness()}
     ${reportsDashboard()}`;
@@ -1040,7 +1044,8 @@ function reportsView(){
     <div class="report-view-switch" role="group" aria-label="Report view">
       <button class="btn ${dashboard?'navy':'ghost'}" type="button" data-report-view="dashboard" aria-pressed="${dashboard}">Dashboard</button>
       <button class="btn ${dashboard?'ghost':'navy'}" type="button" data-report-view="details" aria-pressed="${!dashboard}">Detailed reports</button>
-      ${dashboard?'<button class="btn ghost" type="button" data-action="reportDisplay">Full screen</button>':''}
+      ${dashboard?`<button class="btn ghost" type="button" data-action="reportDisplay">Full screen</button>
+        <button class="btn ghost" type="button" data-action="fireTv">Fire TV mode</button>`:''}
     </div>
     ${reportsFreshness()}
     ${dashboard?reportsDashboard():detailedReportsView()}`;
@@ -1237,6 +1242,44 @@ function reportsFreshness(){
 
 let reportWakeLock=null;
 let reportWakeLockPending=false;
+let fireTvVideo=null;
+
+function syncFireTvStatus(){
+  const video=fireTvVideo;
+  const status=document.getElementById('fireTvStatus');
+  if(!video||!status) return;
+  const playing=!video.paused&&!video.error;
+  status.textContent=playing?'Fire TV loop playing':video.error?'Fire TV loop could not load':'Fire TV loop paused';
+  document.querySelector('[data-action="retryFireTv"]').hidden=playing;
+}
+
+function playFireTvLoop(){
+  if(!fireTvVideo) return;
+  if(fireTvVideo.error) fireTvVideo.load();
+  void fireTvVideo.play().catch(syncFireTvStatus);
+}
+
+function startFireTvDisplay(){
+  if(fireTvVideo) return;
+  const app=document.getElementById('app');
+  const content=document.createElement('div');
+  content.id='fireTvContent';
+  const video=document.createElement('video');
+  video.className='fire-tv-loop';
+  video.src='./kudos-fire-tv-loop.mp4';
+  video.loop=true;
+  video.muted=true;
+  video.defaultMuted=true;
+  video.playsInline=true;
+  video.setAttribute('aria-hidden','true');
+  for(const event of ['playing','pause','error']) video.addEventListener(event,syncFireTvStatus);
+  fireTvVideo=video;
+  app.replaceChildren(content,video);
+  app.classList.add('fire-tv-display');
+  playFireTvLoop();
+  if(!state.reportDisplay) void toggleReportDisplay();
+  else render();
+}
 
 async function keepReportScreenAwake(){
   if(!state.reportDisplay||document.hidden||!navigator.wakeLock||reportWakeLockPending||
@@ -1259,6 +1302,15 @@ function setReportDisplay(enabled){
   if(!enabled){
     void reportWakeLock?.release().catch(()=>{});
     reportWakeLock=null;
+    if(fireTvVideo){
+      fireTvVideo.pause();
+      fireTvVideo.removeAttribute('src');
+      fireTvVideo.load();
+      fireTvVideo.remove();
+      fireTvVideo=null;
+      document.getElementById('fireTvContent')?.remove();
+      document.getElementById('app').classList.remove('fire-tv-display');
+    }
   }
   render();
   document.querySelector('[data-action="reportDisplay"]')?.focus({preventScroll:true});
@@ -1565,9 +1617,12 @@ function page(){
   return `<div class="app-shell">${header()}<main class="${state.view==='reports'&&state.reportView==='dashboard'?'dashboard-main':''}">${state.notice?`<div class="notice ${state.notice.startsWith('Saved')?'success':''}">${esc(state.notice)}</div>`:''}${views[state.view]()}</main>${nav()}</div>`;
 }
 function render(extra=''){
-  if(!state.data){ document.getElementById('app').innerHTML='<div class="empty">Loading KUDOS…</div>'; return; }
-  document.getElementById('app').innerHTML=page()+extra;
+  // Keep the playing video mounted when the live dashboard refreshes.
+  const content=document.getElementById('fireTvContent')||document.getElementById('app');
+  if(!state.data){ content.innerHTML='<div class="empty">Loading KUDOS…</div>'; return; }
+  content.innerHTML=page()+extra;
   bind();
+  syncFireTvStatus();
   requestAnimationFrame(animateHomeMetricNumbers);
 }
 function showModal(html){render(html)}
@@ -1777,6 +1832,8 @@ async function deleteAdminEntry(type,id){
 
 function bind(){
   document.querySelector('[data-action="reportDisplay"]')?.addEventListener('click',toggleReportDisplay);
+  document.querySelector('[data-action="fireTv"]')?.addEventListener('click',startFireTvDisplay);
+  document.querySelector('[data-action="retryFireTv"]')?.addEventListener('click',playFireTvLoop);
   document.querySelectorAll('[data-report-view]').forEach(button=>button.onclick=()=>{
     state.reportView=button.dataset.reportView;
     render();

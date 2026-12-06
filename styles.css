@@ -83,6 +83,9 @@ main{max-width:1120px;margin:0 auto;padding:18px 16px 40px}
 .dashboard-display .bottom-nav,.dashboard-display .profile-chip{display:none}
 .dashboard-display-heading{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin:0 0 8px}
 .dashboard-display-heading h2{margin:0;color:var(--navy)}
+.dashboard-display-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.fire-tv-display .dashboard-main{padding-bottom:72px}
+.fire-tv-loop{position:fixed;right:16px;bottom:12px;z-index:1;width:128px;max-width:30vw;border-radius:8px;pointer-events:none}
 .dashboard-display .report-freshness{padding:6px 12px}
 .dashboard-summary,.dashboard-grid{display:grid;gap:14px}
 .dashboard-summary{grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:14px}
