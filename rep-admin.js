@@ -1,4 +1,4 @@
-const KUDOS_REP_TOOLS_VERSION = '2026-12-15.1';
+const KUDOS_REP_TOOLS_VERSION = '2026-12-15.2';
 
 const CFG = window.KUDOS_CONFIG || {};
 const SUPABASE_KEY = CFG.SUPABASE_PUBLISHABLE_KEY || CFG.SUPABASE_ANON_KEY || '';
@@ -474,7 +474,7 @@ if (!READY) {
     }
     const tabs=[
       {id:'overview',label:'Overview',icon:'⌂',description:'Choose a management area'},
-      ...(globalAdmin?[{id:'displays',label:'TV displays',icon:'▣',description:'Download KUDOS Display or share the Fire TV installer'}]:[]),
+      ...(globalAdmin?[{id:'displays',label:'TV setup',icon:'▣',description:'Copy the installer link and check Fire OS or Vega OS instructions'}]:[]),
       ...(globalAdmin?[{id:'structure',label:'Organisation',icon:'▦',description:'Organisation hierarchy and scoped platform roles'}]:[]),
       {id:'teams',label:'Teams',icon:'♧',description:'Team names and identities'},
       {id:'challenges',label:'Challenges',icon:'◎',description:'Create, edit and remove challenges'},
@@ -490,7 +490,7 @@ if (!READY) {
 
   function tvDownloads() {
     return `
-      <div class="section-title"><h2>TV displays</h2><p>Check Settings → My Fire TV → About on each stick before installing.</p></div>
+      <div class="section-title"><h2>TV setup</h2><p>Check Settings → My Fire TV → About on each stick before installing.</p></div>
       <div class="card">
         <h3>Fire OS 6 or later · KUDOS Display 1.0</h3>
         <p>Open live Reports full screen with automatic refresh about once a minute. Use an approved display where names and scores can be shown.</p>
@@ -556,7 +556,13 @@ if (!READY) {
       <div class="card kudos-admin-intro">
         <h3>${repMode ? 'Performance Rep overview' : 'Administration overview'}</h3>
         <p>Select an area below to manage ${repMode ? 'your team' : 'KUDOS'}. Use Back to overview to choose another section.</p>
-        <div class="kudos-admin-shortcut-grid">${shortcuts}</div>
+        <div class="kudos-admin-shortcut-grid">
+          ${globalAdmin && !repMode ? `<a class="kudos-admin-shortcut" href="./tv.apk" download="KUDOS-Display.apk" style="text-decoration:none">
+            <span class="kudos-admin-shortcut-icon" aria-hidden="true">↓</span>
+            <span><strong>Download KUDOS Display</strong><small>Fire OS 6 or later · APK · 45 KB</small></span>
+          </a>` : ''}
+          ${shortcuts}
+        </div>
         ${globalAdmin?`<a class="btn navy kudos-admin-weekly-link" href="./engagement.html">Open Thursday weekly engagement report</a>`:''}
       </div>`;
   }
