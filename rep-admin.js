@@ -1,4 +1,4 @@
-const KUDOS_REP_TOOLS_VERSION = '2026-11-06.8';
+const KUDOS_REP_TOOLS_VERSION = '2026-12-15.1';
 
 const CFG = window.KUDOS_CONFIG || {};
 const SUPABASE_KEY = CFG.SUPABASE_PUBLISHABLE_KEY || CFG.SUPABASE_ANON_KEY || '';
@@ -474,6 +474,7 @@ if (!READY) {
     }
     const tabs=[
       {id:'overview',label:'Overview',icon:'⌂',description:'Choose a management area'},
+      ...(globalAdmin?[{id:'displays',label:'TV displays',icon:'▣',description:'Download KUDOS Display or share the Fire TV installer'}]:[]),
       ...(globalAdmin?[{id:'structure',label:'Organisation',icon:'▦',description:'Organisation hierarchy and scoped platform roles'}]:[]),
       {id:'teams',label:'Teams',icon:'♧',description:'Team names and identities'},
       {id:'challenges',label:'Challenges',icon:'◎',description:'Create, edit and remove challenges'},
@@ -485,6 +486,53 @@ if (!READY) {
       ...(accountAdmin?[{id:'access',label:'Access',icon:'⚿',description:'Management accounts, permissions and audit'}]:[])
     ];
     return tabs;
+  }
+
+  function tvDownloads() {
+    return `
+      <div class="section-title"><h2>TV displays</h2><p>Check Settings → My Fire TV → About on each stick before installing.</p></div>
+      <div class="card">
+        <h3>Fire OS 6 or later · KUDOS Display 1.0</h3>
+        <p>Open live Reports full screen with automatic refresh about once a minute. Use an approved display where names and scores can be shown.</p>
+        <div class="actions">
+          <a class="btn navy" download="KUDOS-Display.apk" href="https://chfkudos.netlify.app/tv.apk">Download Fire OS APK</a>
+          <button class="btn ghost" type="button" data-copy-tv>Copy installer link</button>
+        </div>
+        <div class="field"><label for="tv-link">Public installer link</label>
+          <input id="tv-link" readonly value="https://chfkudos.netlify.app/tv.apk">
+          <span class="help" role="status" data-tv-status></span>
+        </div>
+        <h3>Install at another location</h3>
+        <ol style="padding-left:1.3em;line-height:1.6">
+          <li>Send the link to someone at the screen. They can enter it in Downloader on the Fire Stick without signing in to Admin.</li>
+          <li>If permitted, allow Downloader to install unknown apps, confirm installation, then turn that permission off.</li>
+          <li>Open KUDOS Display. Check the refresh time advances and leave it running past the usual standby time. Select reloads and Back exits.</li>
+        </ol>
+        <p class="help">The app requests that Fire OS stay awake. Check the TV’s own sleep timer if the picture goes blank.</p>
+        <details><summary>Verify installer (SHA-256)</summary><code style="overflow-wrap:anywhere">8f441e2bbc0b534705b72699e86cca8af1eb3d4006b5a23ff2d1f013021546d0</code></details>
+      </div>
+      <div class="card">
+        <h3>Vega OS · Separate installation</h3>
+        <p>Vega sticks cannot install the Fire OS APK. A Vega test build needs Amazon’s developer tools or distribution through Amazon. Vega does not offer a keep-awake control for this dashboard.</p>
+        <a href="https://developer.amazon.com/docs/vega/latest/run-apps" target="_blank" rel="noopener noreferrer">Amazon’s Vega testing guide ↗</a>
+      </div>`;
+  }
+
+  function bindTVDownloads(root) {
+    const button = root.querySelector('[data-copy-tv]');
+    if(!button) return;
+    button.addEventListener('click', async () => {
+      const link = root.querySelector('#tv-link');
+      const status = root.querySelector('[data-tv-status]');
+      try {
+        await navigator.clipboard.writeText(link.value);
+        status.textContent = 'Installer link copied.';
+      } catch {
+        link.focus();
+        link.select();
+        status.textContent = 'Copy the selected link to share it.';
+      }
+    });
   }
 
   function kudosAdminPanel(id, content) {
@@ -2368,6 +2416,7 @@ if (!READY) {
               </div>` : ''}
           </div>
           ${kudosAdminPanel('overview',kudosAdminOverview(sectionTiles,isGlobalAdmin,mode==='rep'))}
+          ${isGlobalAdmin ? kudosAdminPanel('displays',tvDownloads()) : ''}
           ${isGlobalAdmin ? kudosAdminPanel('structure',renderPlatformOrganisationSection(platformData, teams)) : ''}
           ${kudosAdminPanel('teams',renderTeamNamesSection(teams,ctx,teamId,isGlobalAdmin))}
           ${kudosAdminPanel('challenges',renderChallengeSection(data,mode==='admin',isGlobalAdmin))}
@@ -2380,6 +2429,7 @@ if (!READY) {
         `;
         main.appendChild(root);
         bindKudosAdminOverview(root,sectionTiles);
+        if(isGlobalAdmin) bindTVDownloads(root);
         if(adminData)bindNotificationRouting(root,adminData.routes);
         bindContributionUpdates(root,scopedContributionData,teams,isGlobalAdmin);
 
