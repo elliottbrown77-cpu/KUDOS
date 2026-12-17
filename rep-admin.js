@@ -1,4 +1,4 @@
-const KUDOS_REP_TOOLS_VERSION = '2026-12-17.1';
+const KUDOS_REP_TOOLS_VERSION = '2026-12-17.2';
 
 const CFG = window.KUDOS_CONFIG || {};
 const SUPABASE_KEY = CFG.SUPABASE_PUBLISHABLE_KEY || CFG.SUPABASE_ANON_KEY || '';
@@ -477,6 +477,7 @@ if (!READY) {
       ...(globalAdmin?[{id:'displays',label:'TV setup',icon:'▣',description:'Copy the installer link and check Fire OS or Vega OS instructions'}]:[]),
       ...(globalAdmin?[{id:'structure',label:'Organisation',icon:'▦',description:'Organisation hierarchy and scoped platform roles'}]:[]),
       {id:'teams',label:'Teams',icon:'♧',description:'Team names and identities'},
+      ...(globalAdmin?[{id:'terms',label:'Terms & standings',icon:'▤',description:'Plan the next term and view archived scores'}]:[]),
       {id:'challenges',label:'Challenges',icon:'◎',description:'Create, edit and remove challenges'},
       {id:'moderation',label:'Moderation',icon:'⚑',description:'Review, edit and delete logged entries'},
       {id:'contributions',label:'Contributions',icon:'★',description:'Safety, Innovation and Recognition follow-ups and exports'},
@@ -2452,6 +2453,7 @@ if (!READY) {
               </div>` : ''}
           </div>
           ${kudosAdminPanel('overview',kudosAdminOverview(sectionTiles,isGlobalAdmin,mode==='rep')+'<p class="help">Contribution history can include entries outside the scoring term. Only activity within the term counts towards challenge points. Phone points also require an open challenge. A manual entry for the same member, challenge and date takes priority.</p>')}
+          ${isGlobalAdmin ? kudosAdminPanel('terms','<div class="term-manager"></div>') : ''}
           ${isGlobalAdmin ? kudosAdminPanel('displays',tvDownloads()) : ''}
           ${isGlobalAdmin ? kudosAdminPanel('structure',renderPlatformOrganisationSection(platformData, teams)) : ''}
           ${kudosAdminPanel('teams',renderTeamNamesSection(teams,ctx,teamId,isGlobalAdmin)+(mode==='rep'?`<details class="card"><summary>Link member phones</summary><p>Verify each person and team before issuing a code. A profile code alone does not prove identity.</p>${data.profiles.map(p=>`<p><strong>${esc(p.name)}</strong> ${phoneControls(p,selectedTeam?.name||'Team')}</p>`).join('')}</details>`:''))}
@@ -2465,7 +2467,22 @@ if (!READY) {
         `;
         main.appendChild(root);
         bindKudosAdminOverview(root,sectionTiles);
-        if(isGlobalAdmin) bindTVDownloads(root);
+        if(isGlobalAdmin) {
+          bindTVDownloads(root);
+          const host=root.querySelector('.term-manager');
+          root.querySelector('[data-kudos-admin-tab="terms"]').addEventListener('click',async()=>{
+            if(host.childElementCount)return;
+            host.textContent='Loading terms…';
+            try {
+              const {mountTerms}=await import('./terms.js?v=1');
+              await mountTerms(host,async(action,payload={})=>{
+                const {data,error}=await db.rpc('manage_kudos_terms',{action,payload});
+                if(error)throw error;
+                return data;
+              },()=>refreshToolsInPlace());
+            }catch(e){host.textContent='Could not load term management. Return to overview and try again.'}
+          });
+        }
         if(adminData)bindNotificationRouting(root,adminData.routes);
         bindContributionUpdates(root,scopedContributionData,teams,isGlobalAdmin);
 

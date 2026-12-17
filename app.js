@@ -1641,7 +1641,7 @@ async function submitProfile(fd){
 async function submitProgress(fd){
   const p=currentProfile(); const record={id:uid('PU'),profile_id:p.id,challenge_id:fd.get('challenge_id'),value:Number(fd.get('value')),date:fd.get('date'),note:String(fd.get('note')||'').trim()};
   const challenge=challengeById(record.challenge_id);
-  if(challenge?.challenge_group_id==='14925ec9-8cda-4371-96a5-7c666439411f' && record.value!==1){
+  if((challenge?.origin_group_id||challenge?.challenge_group_id)==='14925ec9-8cda-4371-96a5-7c666439411f' && record.value!==1){
     throw new Error('Recovery Nights can only be logged one night at a time. Enter 1 for each qualifying night.');
   }
   if(state.mode==='demo'){state.data.progress.push(record);saveDemo();state.notice='Saved. Your contribution has been added to the team total.';state.view='progress';state.challengeFilter=record.challenge_id;render();return;}
@@ -1890,7 +1890,7 @@ function bind(){
     const help=document.getElementById('progressLogValueHelp');
     if(!select||!input) return;
     const challenge=challengeById(select.value);
-    const isRecovery=challenge?.challenge_group_id==='14925ec9-8cda-4371-96a5-7c666439411f';
+    const isRecovery=(challenge?.origin_group_id||challenge?.challenge_group_id)==='14925ec9-8cda-4371-96a5-7c666439411f';
     if(isRecovery){
       input.value='1';
       input.min='1';

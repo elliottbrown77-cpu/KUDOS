@@ -1,0 +1,31 @@
+.term-manager{--tm-line:#d6dfdc;line-height:1.45;overflow-wrap:anywhere}
+.term-manager .tm-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;background:var(--navy);color:white;border-radius:18px;padding:22px;margin-bottom:16px}
+.term-manager .tm-head h2{font-size:25px;color:white;margin:4px 0}
+.term-manager .tm-head small{color:var(--sand);letter-spacing:.12em;font-weight:800}
+.term-manager .tm-state{border:1px solid #80959f;padding:6px 12px;border-radius:40px;font-size:13px}
+.term-manager .tm-grid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(270px,1fr);gap:16px;align-items:start}
+.term-manager .card{min-width:0;padding:20px;margin:0 0 15px}
+.term-manager h3{margin:0 0 8px;font-size:20px}
+.term-manager h4{margin:14px 0 6px}
+.term-manager p{font-size:14px;margin:6px 0 14px}
+.term-manager .tm-dates{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.term-manager .tm-dates input{min-width:0;appearance:none;min-height:46px}
+.term-manager .tm-actions,.term-manager .tm-group{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.term-manager .tm-actions{margin:12px 0}
+.term-manager .tm-group{padding:11px 0;border-top:1px solid var(--tm-line)}
+.term-manager .tm-group details{flex:1;min-width:0}
+.term-manager .tm-group summary,.term-manager label{cursor:pointer}
+.term-manager input[type=checkbox]{accent-color:var(--green);width:19px;height:19px;flex-shrink:0}
+.term-manager .tm-item{display:flex;align-items:center;gap:8px;font-size:13px;padding:7px 0}
+.term-manager .tm-meta{color:#475f66;font-size:13px}
+.term-manager .tm-note{background:#f8f1e0;padding:12px;border-left:4px solid var(--sand);margin-bottom:14px}
+.term-manager .tm-link{background:transparent;border:none;color:var(--green2);font-weight:750;text-decoration:underline;padding:6px}
+.term-manager .tm-archive{display:block;width:100%;border:0;border-top:1px solid var(--tm-line);text-align:left;background:white;padding:14px 0;color:var(--ink)}
+.term-manager .tm-archive span{display:block}
+.term-manager .tm-error:not(:empty){color:var(--red);font-weight:650;margin:10px 0}
+.term-manager table{min-width:0}
+.term-manager th,.term-manager td{padding:10px 7px}
+.term-manager td:last-child,.term-manager th:last-child{text-align:right}
+.term-manager [hidden]{display:none!important}
+@media(max-width:800px){.term-manager .tm-grid{grid-template-columns:minmax(0,1fr)}.term-manager .card{padding:15px}}
+@media(max-width:480px){.term-manager .tm-dates{grid-template-columns:minmax(0,1fr);gap:0}}
