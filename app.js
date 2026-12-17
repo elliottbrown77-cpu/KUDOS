@@ -1492,6 +1492,8 @@ function repView(){
   ${adminModerationView()}`;
 }
 
+const privacyLink = '<a href="/privacy/" target="_blank" rel="noopener noreferrer" style="color:inherit;text-decoration:underline">Privacy policy</a>';
+
 function profileModal(required=false){
   const hasCurrent=!!currentProfile();
   const options=state.data.profiles.map(p=>`<option value="${p.id}" ${hasCurrent&&p.id===state.profileId?'selected':''}>${esc(p.name)} — ${esc(teamName(p.team_id))}</option>`).join('');
@@ -1504,13 +1506,13 @@ function profileModal(required=false){
       <button class="btn ghost" data-action="newProfile">Create profile</button>
       ${required?'':'<button class="btn ghost" data-action="closeModal">Cancel</button>'}
     </div>
-    <div class="notice" style="margin-top:14px">Your selection is stored locally on this device. A new browser or device will ask you to select or create a profile again.</div>
+    <div class="notice" style="margin-top:14px">Your selection is stored locally on this device. A new browser or device will ask you to select or create a profile again. ${privacyLink}</div>
   </div></div>`;
 }
 
 function newProfileModal(){
   const required=!currentProfile();
-  return `<div class="modal-backdrop" id="modal"><div class="modal"><h2>Create your KUDOS profile</h2><form id="profileForm"><div class="field"><label>Name</label><input name="name" required placeholder="Full name"></div><div class="field"><label>Team</label><select name="team_id" required>${state.data.teams.map(t=>`<option value="${t.id}">${esc(t.name)}</option>`).join('')}</select></div><div class="notice">Profiles are deliberately simple. Do not put sensitive personal data into KUDOS.</div><div class="actions" style="margin-top:14px"><button class="btn primary" type="submit">Create profile</button>${required?'<button class="btn ghost" type="button" data-action="backToProfiles">Back to profile selection</button>':'<button class="btn ghost" type="button" data-action="closeModal">Cancel</button>'}</div></form></div></div>`;
+  return `<div class="modal-backdrop" id="modal"><div class="modal"><h2>Create your KUDOS profile</h2><form id="profileForm"><div class="field"><label>Name</label><input name="name" required placeholder="Full name"></div><div class="field"><label>Team</label><select name="team_id" required>${state.data.teams.map(t=>`<option value="${t.id}">${esc(t.name)}</option>`).join('')}</select></div><div class="notice">Profiles are deliberately simple. Do not put sensitive personal data into KUDOS. ${privacyLink}</div><div class="actions" style="margin-top:14px"><button class="btn primary" type="submit">Create profile</button>${required?'<button class="btn ghost" type="button" data-action="backToProfiles">Back to profile selection</button>':'<button class="btn ghost" type="button" data-action="closeModal">Cancel</button>'}</div></form></div></div>`;
 }
 
 function recognitionDirectory(sender){
@@ -1654,7 +1656,7 @@ function animateHomeMetricNumbers(){
 
 function page(){
   const views={home:homeView,challenges:challengesView,log:()=>logView(),progress:progressView,reports:reportsView,safetylog:safetyLogView,contribute:contributeView,rep:repView};
-  return `<div class="app-shell">${header()}<main class="${state.view==='reports'&&state.reportView==='dashboard'?'dashboard-main':''}">${state.notice?`<div class="notice ${state.notice.startsWith('Saved')?'success':''}">${esc(state.notice)}</div>`:''}${views[state.view]()}</main>${nav()}</div>`;
+  return `<div class="app-shell">${header()}<main class="${state.view==='reports'&&state.reportView==='dashboard'?'dashboard-main':''}">${state.notice?`<div class="notice ${state.notice.startsWith('Saved')?'success':''}">${esc(state.notice)}</div>`:''}${views[state.view]()}${state.view==='reports'?'':`<div style="padding:16px;text-align:center">${privacyLink}</div>`}</main>${nav()}</div>`;
 }
 function render(extra=''){
   // Keep the playing video mounted when the live dashboard refreshes.
