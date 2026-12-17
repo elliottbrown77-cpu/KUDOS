@@ -1,4 +1,4 @@
-const KUDOS_REP_TOOLS_VERSION = '2026-12-15.2';
+const KUDOS_REP_TOOLS_VERSION = '2026-12-17.1';
 
 const CFG = window.KUDOS_CONFIG || {};
 const SUPABASE_KEY = CFG.SUPABASE_PUBLISHABLE_KEY || CFG.SUPABASE_ANON_KEY || '';
@@ -75,7 +75,7 @@ if (!READY) {
     if (!profileId) return null;
     const { data, error } = await db
       .from('profiles')
-      .select('id,name,team_id,active')
+      .select('id,name,profile_code,team_id,active')
       .eq('id', profileId)
       .maybeSingle();
     if (error) throw error;
@@ -465,7 +465,7 @@ if (!READY) {
       // Only the controls that were already available in Rep mode.
       return [
         {id:'overview',label:'Overview',icon:'⌂',description:'Choose a team management area'},
-        {id:'teams',label:'Teams',icon:'♧',description:'Your team name and identity'},
+        {id:'teams',label:'Teams',icon:'♧',description:'Team details and member phone linking'},
         {id:'challenges',label:'Challenges',icon:'◎',description:'Your team challenges'},
         {id:'moderation',label:'Moderation',icon:'⚑',description:'Review and moderate your team entries'},
         {id:'contributions',label:'Contributions',icon:'★',description:'Safety, Innovation and Recognition updates and Excel exports'},
@@ -803,8 +803,8 @@ if (!READY) {
 
   async function loadTeamData(teamId) {
     const [profilesRes, challengesRes, scoresRes, adjustmentsRes] = await Promise.all([
-      db.from('profiles').select('id,name,team_id,active').eq('team_id', teamId).eq('active', true).order('name'),
-      db.from('challenges').select('id,title,description,target,unit,source_type,start_date,end_date,active,team_id,challenge_group_id').eq('team_id', teamId).eq('active', true).order('start_date'),
+      db.from('profiles').select('id,name,profile_code,team_id,active').eq('team_id', teamId).eq('active', true).order('name'),
+      db.from('challenges').select('id,title,description,target,unit,source_type,start_date,end_date,active,team_id,challenge_group_id,mobile_metric,mobile_min,mobile_max').eq('team_id', teamId).eq('active', true).order('start_date'),
       db.from('profile_scores').select('profile_id,name,team_id,kudos_score,adjustment_points').eq('team_id', teamId).order('name'),
       db.from('kudos_point_adjustments').select('id,profile_id,team_id,points_delta,reason,created_at,created_by').eq('team_id', teamId).order('created_at', { ascending: false })
     ]);
@@ -1153,7 +1153,7 @@ if (!READY) {
 
   async function loadGlobalProfileData() {
     const [profilesRes, scoresRes] = await Promise.all([
-      db.from('profiles').select('id,name,team_id,active').eq('active', true).order('name'),
+      db.from('profiles').select('id,name,profile_code,team_id,active').eq('active', true).order('name'),
       db.from('profile_scores').select('profile_id,name,team_id,kudos_score,adjustment_points').order('name')
     ]);
     const err = [profilesRes, scoresRes].find(r => r.error)?.error;
@@ -1440,6 +1440,9 @@ if (!READY) {
     `;
   }
 
+  function phoneControls(p,teamName){
+    return `<small>${esc(p.profile_code)}</small> ${['issue','revoke'].map(action=>`<button class="btn ghost compact" data-phone-link="${action}" data-target="${esc(p.id)}" data-member="${esc(p.name+' · '+teamName+' · '+p.profile_code)}">${action==='issue'?'Link phone':'Revoke phone'}</button>`).join('')}`;
+  }
   function renderProfileManagementSection(data, teams=[], global=false) {
     const scoreMap = Object.fromEntries(data.scores.map(s => [s.profile_id, s]));
     const teamMap = Object.fromEntries(teams.map(t => [t.id, t.name]));
@@ -1454,6 +1457,7 @@ if (!READY) {
           <td>${esc(teamName)}</td>
           <td class="num">${fmt(scoreMap[p.id]?.kudos_score || 0)}</td>
           <td class="num">
+            ${phoneControls(p,teamName)}
             <button class="btn danger compact rep-tool-danger"
               data-admin-delete-profile="${esc(p.id)}"
               data-profile-name="${esc(p.name)}">Delete profile</button>
@@ -1570,6 +1574,30 @@ if (!READY) {
     run();
   }
 
+  const mobileMeasures={none:'Manual only',steps:'Steps',run:'Running distance (km)',cycle:'Cycling distance (km)',row:'Rowing distance (km)',swim:'Swimming distance (km)',sleep:'Sleep per night (minutes)',food:'Food diary per day (kcal)'};
+  function mobileFields(c){
+    if(c.source_type!=='progress') return '';
+    return `<fieldset class="field"><legend>Phone contributions</legend>
+      <label>Measure<select name="mobile_metric">${Object.entries(mobileMeasures).map(([id,name])=>`<option value="${id}" ${id===c.mobile_metric?'selected':''}>${name}</option>`).join('')}</select></label>
+      <p class="help">Distance and steps use the existing team target. Sleep earns one night and nutrition earns one day when the member meets the agreed range. Leave the optional upper limit blank for a minimum only. A missing reading earns nothing.</p>
+      <label>Daily minimum (minutes asleep or kcal logged)<input type="number" name="mobile_min" min="1" step="1" value="${esc(c.mobile_min??'')}"></label>
+      <label>Optional upper limit<input type="number" name="mobile_max" min="1" step="1" value="${esc(c.mobile_max??'')}"></label>
+      <p class="help">Sleep uses noon yesterday to noon today. Food uses a completed calendar day. Both use London time. The team target above is the total qualifying nights or days, separate from each person's daily threshold.</p>
+    </fieldset>`;
+  }
+  function mobileChanges(fd,unit){
+    const metric=fd.get('mobile_metric');
+    if(!metric)return {};
+    const units={steps:'steps',run:'km',cycle:'km',row:'km',swim:'km',sleep:'nights',food:'days'};
+    if(metric!=='none'&&unit.trim().toLowerCase()!==units[metric]) throw Error('Set the challenge unit to '+units[metric]+'.');
+    const threshold=['sleep','food'].includes(metric);
+    const min=threshold?Number(fd.get('mobile_min')):null;
+    const max=threshold&&fd.get('mobile_max')?Number(fd.get('mobile_max')):null;
+    if(threshold&&(!Number.isInteger(min)||min<=0||(max!==null&&(!Number.isInteger(max)||max<min))))
+      throw Error('Set a positive daily minimum and check the optional upper limit.');
+    return {mobile_metric:metric==='none'?null:metric,mobile_min:min,mobile_max:max};
+  }
+
   async function editChallenge(id, form) {
     const ctx = await getContext();
     if (ctx.appUser?.role !== 'admin') throw new Error('Administrator permission is required.');
@@ -1604,7 +1632,8 @@ if (!READY) {
       target,
       unit,
       start_date: startDate,
-      end_date: endDate
+      end_date: endDate,
+      ...mobileChanges(fd,unit)
     };
 
     let q = db.from('challenges').update(updates);
@@ -1633,6 +1662,7 @@ if (!READY) {
           <div class="field"><label>End date</label><input name="end_date" type="date" required value="${esc(challenge.end_date || '')}"></div>
         </div>
         <div class="field"><label>Description</label><textarea name="description">${esc(challenge.description || '')}</textarea></div>
+        ${mobileFields(challenge)}
         ${shared ? `<div class="field">
           <label>Apply changes to</label>
           <select name="scope">
@@ -2421,10 +2451,10 @@ if (!READY) {
                 </select>
               </div>` : ''}
           </div>
-          ${kudosAdminPanel('overview',kudosAdminOverview(sectionTiles,isGlobalAdmin,mode==='rep'))}
+          ${kudosAdminPanel('overview',kudosAdminOverview(sectionTiles,isGlobalAdmin,mode==='rep')+'<p class="help">Contribution history can include entries outside the scoring term. Only activity within the term counts towards challenge points. Phone points also require an open challenge. A manual entry for the same member, challenge and date takes priority.</p>')}
           ${isGlobalAdmin ? kudosAdminPanel('displays',tvDownloads()) : ''}
           ${isGlobalAdmin ? kudosAdminPanel('structure',renderPlatformOrganisationSection(platformData, teams)) : ''}
-          ${kudosAdminPanel('teams',renderTeamNamesSection(teams,ctx,teamId,isGlobalAdmin))}
+          ${kudosAdminPanel('teams',renderTeamNamesSection(teams,ctx,teamId,isGlobalAdmin)+(mode==='rep'?`<details class="card"><summary>Link member phones</summary><p>Verify each person and team before issuing a code. A profile code alone does not prove identity.</p>${data.profiles.map(p=>`<p><strong>${esc(p.name)}</strong> ${phoneControls(p,selectedTeam?.name||'Team')}</p>`).join('')}</details>`:''))}
           ${kudosAdminPanel('challenges',renderChallengeSection(data,mode==='admin',isGlobalAdmin))}
           ${kudosAdminPanel('moderation',renderEntrySection(moderationData,teams,isGlobalAdmin))}
           ${kudosAdminPanel('contributions',renderContributionQueues(scopedContributionData,teams,isGlobalAdmin))}
@@ -2688,6 +2718,29 @@ if (!READY) {
           profileSearch.addEventListener('input', applyProfileSearch);
         }
 
+        root.querySelectorAll('[data-phone-link]').forEach(btn=>btn.addEventListener('click',async()=>{
+          const operation=btn.dataset.phoneLink;
+          const who=btn.dataset.member;
+          if(!confirm(operation==='issue'?'Have you verified '+who+' in person? Only show the code to this member. A successful claim replaces the previous phone.':'Disconnect the phone and cancel outstanding codes for '+who+'?'))return;
+          btn.disabled=true;
+          try{
+            const {data,error}=await db.rpc('manage_mobile_link',{target:btn.dataset.target,operation});
+            if(error)throw error;
+            if(operation==='issue'){
+              const dialog=document.createElement('dialog');
+              const title=document.createElement('h3'),code=document.createElement('strong'),close=document.createElement('button');
+              title.textContent=who+' · one use within 10 minutes';
+              code.textContent=data.match(/.{4}/g).join('-');
+              close.textContent='Hide code';close.className='btn primary';
+              close.onclick=()=>dialog.close();
+              dialog.append(title,code,document.createElement('br'),close);
+              document.body.append(dialog);dialog.showModal();
+              const timer=setTimeout(()=>dialog.close(),60000);
+              dialog.onclose=()=>{clearTimeout(timer);dialog.remove()};
+            }else alert('Phone disconnected.');
+          }catch{alert('Could not change this phone link. Check your access and try again.')}
+          finally{btn.disabled=false}
+        }));
         root.querySelectorAll('[data-admin-delete-profile]').forEach(btn => {
           btn.addEventListener('click', async () => {
             try {
