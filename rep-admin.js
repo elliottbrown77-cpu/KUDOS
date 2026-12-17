@@ -1833,7 +1833,7 @@ if (!READY) {
     }
 
     if (type === 'recognition') {
-      const person = window.prompt('Recognised person:', String(row.nominated_person || ''));
+      const person = row.recognised_profile_id ? row.nominated_person : window.prompt('Recognised person:', String(row.nominated_person || ''));
       if (person === null) return false;
       const date = window.prompt('Entry date (YYYY-MM-DD):', String(row.entry_date || ''));
       if (date === null) return false;

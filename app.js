@@ -273,7 +273,10 @@ async function refresh(){
       if(!state.teamFilter) state.teamFilter=state.data.teams[0]?.id || '';
     }
 
-    state.data.contributionFollowups = state.profileId ? await loadContributorFollowups(state.profileId) : [];
+    const owner=state.profileId,snapshot=state.data;
+    const followups=owner?await loadContributorFollowups(owner):[];
+    if(owner!==state.profileId||snapshot!==state.data)return;
+    snapshot.contributionFollowups=followups;
     render();
 
     // Full-screen reports can keep running if the saved profile is retired.
@@ -1414,6 +1417,7 @@ function safetyLogView(){
 function contributeView(){
   return `<div class="section-title"><h2>Contribute</h2><p>Safety, recognition and innovation</p></div>${contributionQuickActions(false)}
   <div class="notice" style="margin-top:14px">Every submission is recorded in KUDOS and submitted to the verified notification feed. Emails are sent only when approved sender settings are enabled; Flight Safety reports must still follow authorised procedures. Recognition, Innovation and Flight Safety are each worth 20 KUDOS.</div>
+  <p class="help">To see recognition you’ve received, open History → Timeline → Recognition received on your linked phone.</p>
   ${myContributionUpdates()}`;
 }
 
@@ -1509,14 +1513,50 @@ function newProfileModal(){
   return `<div class="modal-backdrop" id="modal"><div class="modal"><h2>Create your KUDOS profile</h2><form id="profileForm"><div class="field"><label>Name</label><input name="name" required placeholder="Full name"></div><div class="field"><label>Team</label><select name="team_id" required>${state.data.teams.map(t=>`<option value="${t.id}">${esc(t.name)}</option>`).join('')}</select></div><div class="notice">Profiles are deliberately simple. Do not put sensitive personal data into KUDOS.</div><div class="actions" style="margin-top:14px"><button class="btn primary" type="submit">Create profile</button>${required?'<button class="btn ghost" type="button" data-action="backToProfiles">Back to profile selection</button>':'<button class="btn ghost" type="button" data-action="closeModal">Cancel</button>'}</div></form></div></div>`;
 }
 
-function specialModal(type){
+function recognitionDirectory(sender){
+  const teams=new Map(state.data.teams.filter(t=>t.active!==false).map(t=>[t.id,t]));
+  const own=teams.get(sender?.team_id);
+  if(!own)return [];
+  return state.data.profiles.filter(p=>{
+    const team=teams.get(p.team_id);
+    return p.active!==false&&p.id!==sender.id&&team&&(own.id===team.id||
+      (own.workspace_id===team.workspace_id&&own.organisation_id===team.organisation_id));
+  }).map(p=>({id:p.id,name:p.name,team:teams.get(p.team_id).name,code:p.profile_code}))
+    .sort((a,b)=>a.name.localeCompare(b.name,'en-GB')||a.team.localeCompare(b.team,'en-GB'));
+}
+function recipientFields(profiles){
+  return `<div class="field"><label for="recipient-search">Find a colleague</label>
+    <input type="search" autocomplete="off" id="recipient-search" placeholder="Name, team or profile code"></div>
+    <div class="field"><label for="recipient-choice">Who are you recognising?</label>
+    <select id="recipient-choice" required name="recognised_profile_id"><option value="">Choose a KUDOS profile</option>
+    ${profiles.map(p=>`<option value="${esc(p.id)}">${esc([p.name,p.team,p.code].filter(Boolean).join(' · '))}</option>`).join('')}</select>
+    <small class="help" id="recipient-results" role="status">${profiles.length} eligible profiles</small></div>
+    <p class="help">Check the team and profile code before sending. The recipient can read your reason in their linked app. Keep sensitive information out.</p>`;
+}
+function bindRecipient(form){
+  const search=form?.querySelector('#recipient-search'),select=form?.elements.namedItem('recognised_profile_id');
+  if(!search||!select)return;
+  const options=Array.from(select.options).slice(1);
+  const result=form.querySelector('#recipient-results');
+  const confirmChoice=()=>{if(select.value)result.textContent='Selected · '+select.selectedOptions[0].text};
+  select.addEventListener('change',confirmChoice);
+  confirmChoice();
+  search.addEventListener('input',()=>{
+    const terms=search.value.trim().toLowerCase().split(/\s+/);
+    const matches=options.filter(o=>terms.every(t=>o.text.toLowerCase().includes(t)));
+    select.replaceChildren(select.options[0],...matches);
+    select.value='';
+    result.textContent=matches.length?matches.length+(matches.length===1?' matching profile':' matching profiles'):'No matching profile. Try a different name or team.';
+  });
+}
+
+function specialModal(type,directory=null){
   const p=currentProfile();
   const creator=`${esc(p?.name||'No profile selected')} • ${esc(teamName(p?.team_id))}`;
   if(type==='recognition') return `<div class="modal-backdrop" id="modal"><div class="modal"><h2>Recognise someone</h2>
     <div class="creator-strip"><strong>Submitted by:</strong> ${creator}</div>
     <form id="specialForm" data-type="recognition">
-      <div class="field"><label>Who are you nominating?</label><input name="nominated_person" required maxlength="160" placeholder="Enter their name"></div>
-      <div class="help" style="margin-top:-8px;margin-bottom:12px">They do not need to be registered in KUDOS.</div>
+      ${recipientFields(directory||recognitionDirectory(p))}
       <div class="field"><label>Why are you recognising them?</label><textarea name="reason" required maxlength="3000" placeholder="Describe what they did and why it deserves recognition"></textarea></div>
       <button class="btn primary" type="submit">Submit recognition (+20 KUDOS)</button>
     </form></div></div>`;
@@ -1750,8 +1790,13 @@ async function submitSpecial(type,fd){
   const p=currentProfile();
   if(!p) throw new Error('Select your KUDOS profile before submitting.');
 
+  if(type==='recognition'){
+    const recipient=recognitionDirectory(p).find(x=>x.id===fd.get('recognised_profile_id'));
+    if(!recipient||!String(fd.get('reason')||'').trim())throw Error('Choose a colleague and give a reason.');
+    fd.set('nominated_person',recipient.name);
+  }
   if(state.mode==='demo'){
-    if(type==='recognition') state.data.recognition.push({id:uid('REC'),submitter_profile_id:p.id,recognised_profile_id:null,nominated_person:fd.get('nominated_person'),reason:fd.get('reason'),date:today(),status:'submitted'});
+    if(type==='recognition') state.data.recognition.push({id:uid('REC'),submitter_profile_id:p.id,recognised_profile_id:fd.get('recognised_profile_id'),nominated_person:fd.get('nominated_person'),reason:fd.get('reason'),date:today(),status:'submitted'});
     if(type==='innovation') state.data.innovation.push({id:uid('INN'),profile_id:p.id,category:fd.get('category'),title:fd.get('title'),description:fd.get('description'),date:today(),status:'submitted'});
     if(type==='safety') state.data.safety.push({id:uid('SAFE'),profile_id:p.id,category:fd.get('category'),description:fd.get('description'),external_reference:fd.get('external_reference'),date:today(),status:'submitted'});
     saveDemo();
@@ -1768,7 +1813,7 @@ async function submitSpecial(type,fd){
   let q;
   if(type==='recognition') q=supabase.from('recognition_entries').insert({
     submitter_profile_id:p.id,
-    recognised_profile_id:null,
+    recognised_profile_id:fd.get('recognised_profile_id'),
     nominated_person:String(fd.get('nominated_person')||'').trim(),
     reason:String(fd.get('reason')||'').trim()
   });
@@ -1858,7 +1903,9 @@ function bind(){
     state.profileFilter=v;
     localStorage.setItem('kudos_profile',v);
     state.teamFilter=profileById(v)?.team_id||state.teamFilter;
+    state.data.contributionFollowups=[];
     closeModal();
+    if(state.mode==='supabase')void refresh();
   });
   document.querySelector('[data-action="adminLogin"]')?.addEventListener('click',()=>showModal(adminLoginModal()));
   document.querySelector('[data-action="adminLogout"]')?.addEventListener('click',()=>adminLogout());
@@ -1921,6 +1968,7 @@ function bind(){
       if(button){button.disabled=false;button.textContent='Add to team progress';}
     }
   });
+  bindRecipient(document.getElementById('specialForm'));
   document.getElementById('specialForm')?.addEventListener('submit',async e=>{
     e.preventDefault();
     const form=e.target;
