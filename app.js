@@ -742,6 +742,8 @@ function homeView(){
   <button class="btn primary" data-view="log">＋ Log a contribution</button>
   ${p?'<section class="factor-map" id="member-map" aria-label="Performance shaping factors"></section>'+kudosStatusCard(p.id):''}
   ${contributionQuickActions(true)}
+  <div class="card website-help"><b>Using the website</b><p>Manual activity earns the same credit as synced activity. For the same challenge and date, manual entries replace the synced amount. Log the whole day once.</p>
+  ${headspaceLinks({unit:'pauses'})}</div>
   ${scoringGuide(challenges)}
   <div class="section-title"><h2>Team challenges</h2><p>${challenges.length} active</p></div><div class="grid two">${challenges.map(c=>progressCard(c)).join('')||'<div class="empty">No active challenges for this team.</div>'}</div>${crests()}`;
 }
@@ -759,7 +761,7 @@ function logView(challengeId=''){
   const p=currentProfile(), cs=activeTeamChallenges(p?.team_id).filter(c=>c.source_type==='progress');
   const selected=challengeId||state.challengeFilter!=='all'?challengeId||state.challengeFilter:'';
   return `<div class="section-title">${history.state?.chartLog?'<button class="btn ghost" data-chart-back>← Back to PSFs</button>':''}<h2>Log KUDOS progress</h2><p>One action • one measure • one team target</p></div><div class="card form-card">
-  <form id="progressForm"><div class="field"><label>Profile</label><input value="${esc(p?.name||'')}" disabled><div class="help">Profile is remembered on this device.</div></div>
+  <form id="progressForm"><div class="field"><label>Profile</label><input value="${esc(p?.name||'')}" disabled><div class="help">Enter your full activity for the day. A manual entry takes priority over a synced reading for the same challenge and date.</div></div>
   <div class="field"><label>Challenge</label><select id="progressLogChallenge" name="challenge_id" required><option value="">Choose challenge</option>${cs.map(c=>`<option value="${c.id}" ${c.id===selected?'selected':''}>${esc(c.title)} — ${esc(c.unit)}</option>`).join('')}</select></div>
   <div class="field"><label>Value</label><input id="progressLogValue" name="value" type="number" step="any" min="0" required placeholder="Enter your contribution"><div id="progressLogValueHelp" class="help"></div></div>
   <div class="field"><label>Date</label><input name="date" type="date" value="${today()}" required></div>
@@ -1711,7 +1713,7 @@ async function submitProgress(fd){
   if((challenge?.origin_group_id||challenge?.challenge_group_id)==='14925ec9-8cda-4371-96a5-7c666439411f' && record.value!==1){
     throw new Error('Recovery Nights can only be logged one night at a time. Enter 1 for each qualifying night.');
   }
-  if(state.mode==='demo'){state.data.progress.push(record);saveDemo();state.notice='Saved. Your contribution has been added to the team total.';state.view='progress';state.challengeFilter=record.challenge_id;render();return;}
+  if(state.mode==='demo'){state.data.progress.push(record);saveDemo();state.notice='Saved. Your team progress has been updated.';state.view='progress';state.challengeFilter=record.challenge_id;render();return;}
   const {error}=await supabase.from('progress_entries').insert({profile_id:record.profile_id,challenge_id:record.challenge_id,value:record.value,entry_date:record.date,note:record.note});
   if(error){
     if(error.code==='23505' && String(error.message||'').includes('progress_entries_exact_duplicate_guard')){
@@ -1719,7 +1721,7 @@ async function submitProgress(fd){
     }
     throw error;
   }
-  state.notice='Saved. Your contribution has been added to the team total.';
+  state.notice='Saved. Your team progress has been updated.';
   state.view='progress';
   state.progressMode='individual';
   state.profileFilter=record.profile_id;
@@ -1964,7 +1966,7 @@ function bind(){
     const input=document.getElementById('progressLogValue');
     const help=document.getElementById('progressLogValueHelp');
     if(!select||!input) return;
-    const challenge=challengeById(select.value);if(input.readOnly)input.value='';
+    const challenge=challengeById(select.value);input.value='';input.oninput=null;
     const isRecovery=(challenge?.origin_group_id||challenge?.challenge_group_id)==='14925ec9-8cda-4371-96a5-7c666439411f';
     if(help)help.closest('.field').querySelector('label').textContent=challenge?.unit==='burn points'?'Value in Burn points':'Value';
     if(isRecovery||['nights','pauses','reviews','shares'].includes(challenge?.unit)){
@@ -1979,8 +1981,9 @@ function bind(){
       input.min='0';
       input.step='any';
       input.readOnly=false;
-      if(help)help.innerHTML=challenge?portalMeasure(challenge):'';
+      if(help)help.innerHTML='';
     }
+    manualHelp(challenge,input,help);
   };
   document.getElementById('progressLogChallenge')?.addEventListener('change',syncProgressLogValueRules);
   syncProgressLogValueRules();
@@ -3112,7 +3115,34 @@ function measure(c){
 }
 function headspaceLinks(c){
  if(!(c.unit==='pauses'||c.metric==='pauses'||c.measure==='pauses'||/^reset together$/i.test(c.title)))return '';
- return '<details class="pause-help"><summary>Headspace · Open or set up</summary><p><a href="https://www.headspace.com/login" target="_blank" rel="noopener noreferrer">Open Headspace ↗</a></p><p>Eligible Royal Navy members can <a href="https://work.headspace.com/royal-navy-wellbeing/member-enroll" target="_blank" rel="noopener noreferrer">enrol for free</a>. Create or link an account using your civilian email. Verify your @mod.gov.uk address and confirm both emails if new.</p><p>Install Headspace and sign in. Allow mindfulness sharing with Health Connect or Apple Health and connect Activity in KUDOS. Complete at least three minutes of meditation or breathing. One Pause per day.</p></details>';
+ return `<details class="pause-help"><summary>Headspace · Free access and logging a Pause</summary>
+ <p><a href="https://www.headspace.com/login" target="_blank" rel="noopener noreferrer">Open Headspace ↗</a></p>
+ <b>Free for eligible MOD personnel</b>
+ <ol><li>Visit <a href="https://work.headspace.com/royal-navy-wellbeing/member-enroll" target="_blank" rel="noopener noreferrer">Royal Navy enrolment ↗</a>. Link an existing account or choose “No, create a new account”. Use your civilian email to sign up.</li>
+ <li>Verify your organisation using your <b>@mod.gov.uk</b> address. New members need to confirm both emails, one in each inbox.</li>
+ <li>Install Headspace from the <a href="https://apps.apple.com/gb/app/id493145008" target="_blank" rel="noopener noreferrer">App Store</a> or <a href="https://play.google.com/store/apps/details?id=com.getsomeheadspace.android" target="_blank" rel="noopener noreferrer">Google Play</a>. Sign in with your Headspace account.</li></ol>
+ <b>Log on the KUDOS website</b>
+ <p>Complete a meditation or breathing session of at least three minutes. Headspace is optional. Choose <strong>Log → Reset together</strong>, check the date and submit one Pause. Leave personal details out of the note. One Pause counts per UK day.</p>
+ <details><summary>Optional automatic sync in the KUDOS app</summary>
+ <p><b>Android</b> · In Health Connect → App permissions, allow Headspace to write mindfulness sessions if available.</p>
+ <p><b>iPhone</b> · In Headspace → Profile → Settings → Apple Health, enable Mindful Minutes and allow sharing.</p>
+ <p>In KUDOS → Activity, select Mindfulness · Pause and allow reading. Check the completed session appears in Health Connect or Apple Health, then choose Activity sync → Sync now. If it has already counted, skip manual logging. If the session is missing, log it once on the website.</p></details></details>`;
+}
+function manualHelp(c,input,help){
+ if(!c||!help)return;
+ const single=['pauses','nights','reviews','shares'].includes(c.unit)||spring(c)&&['plans','checks','improvements'].includes(c.unit);
+ const hint=c.unit==='pauses'?'Complete at least '+(Number(c.mobile_min)||3)+' minutes of meditation or breathing. One Pause per UK day.':
+ c.unit==='nights'?'Log one night with at least '+fmt((Number(c.mobile_min)||420)/60)+' hours of sleep.':
+ c.title==='Learn & Share'?'Learn a new skill or share a skill with others. Either counts once per day.':
+ single?'One qualifying action per day.':c.mobile_metric==='burn'?'Enter active calories only, excluding resting calories.':'';
+ if(single){input.value='1';input.readOnly=true;input.min=input.max=input.step='1'}
+ help.innerHTML=portalMeasure(c)+'<small>'+esc(hint)+'</small>';
+ if(c.unit!=='burn points')return;
+ help.insertAdjacentHTML('beforeend',`<div class="manual-energy"><label>Total calories burned (kcal)<input type="number" min="0" step="any" data-energy></label>
+ <label>Conversion<select data-rate><option value="">Choose a rate</option><option value="240">Women · 240 kcal per point</option><option value="300">Men · 300 kcal per point</option></select></label><small>Enter points above or use the calculator. Only points are submitted.</small></div>`);
+ const kcal=help.querySelector('[data-energy]'),rate=help.querySelector('[data-rate]');
+ kcal.oninput=rate.onchange=()=>{input.value=kcal.valueAsNumber>0&&rate.value?String(Math.round(kcal.valueAsNumber*100/Number(rate.value))/100):''};
+ input.oninput=()=>{kcal.value='';rate.value=''};
 }
 function burnHintText(n){return fmt(n*240)+' kcal for women · '+fmt(n*300)+' kcal for men'}
 function burnHelp(unit,n=1){return unit==='burn points'?'<small>Total calories including rest · '+burnHintText(n)+'</small>':''}
@@ -3164,7 +3194,7 @@ function paintMap(reveal=false){
  const route=actions.length?'data-special="'+actions[0]+'"':links.length?'data-chart-log="'+esc(links[0].id)+'"':'';
  box.innerHTML=`<div class="map-tabs">${tabs.map((t,i)=>`<button data-mode="${i}" aria-pressed="${mapMode===i}">${t}</button>`).join('')}</div>`+
  (mapMode%2?`<div class="goal-route"><h3>${tabs[mapMode]}</h3><p>${mapMode===1?'Open My goal on your linked phone to choose measures, submit for approval and see private progress.':'View the approved goal on your linked phone. Team reps and admins can propose a goal in Team leader.'}</p>${mapMode===3&&staffAvailable()?staffButton():''}</div>`:
- `<div class="map-grid"><div class="factor-plot">${drawFactorPlot(spokes,mapSpoke)}<div class="map-note">${mapMode===2?'Team challenge progress':'Manual progress · See complete activity on your linked phone'}</div></div><div class="map-readout"><div class="eyebrow">Term progress · ${spokePct(s.value)}</div><h3>${esc(factorCaption(s.name))}</h3>
+ `<div class="map-grid"><div class="factor-plot">${drawFactorPlot(spokes,mapSpoke)}<div class="map-note">${mapMode===2?'Team challenge progress':'Manual activity · Synced readings stay private'}</div></div><div class="map-readout"><div class="eyebrow">Term progress · ${spokePct(s.value)}</div><h3>${esc(factorCaption(s.name))}</h3>
  ${prompt&&route?`<button class="map-tip" ${route}>${esc(prompt)} →</button>`:''}
  ${actions.map(k=>`<button class="btn ghost" data-special="${k}">${({recognition:'Give recognition',safety:'Log safety issue',innovation:'Suggest improvement'})[k]}</button>`).join('')}
  ${s.extra.map(x=>'<p>'+esc(x.title)+' · '+fmt(x.count)+'</p>').join('')}${s.links.map(row).join('')||'<p>No linked challenge this term.</p>'}</div></div>`);

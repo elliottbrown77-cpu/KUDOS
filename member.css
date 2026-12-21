@@ -62,3 +62,16 @@
 .goal-preview small{display:block;color:#476471;font-weight:450}
 .goal-preview [hidden]{display:none}
 .draft-summary{background:#d5f4e9}
+.website-help{margin:14px 0}
+.website-help p,.pause-help p,.pause-help li{margin:8px 0;line-height:1.5}
+.pause-help ol{padding-left:22px}
+.pause-help a{color:#075d62;text-decoration:underline}
+.manual-energy{padding:12px;margin:10px 0;background:#f0f6f5;border-radius:12px}
+.manual-energy label{display:block;margin:5px 0}
+#kudos-install-prompt{max-height:45dvh;overflow:auto}
+@media(min-width:768px),(pointer:fine){#kudos-install-prompt{display:none!important}}
+@media (min-width:721px){
+  #member-map .map-grid{grid-template-columns:minmax(0,56fr) minmax(0,44fr)}
+  #member-map .factor-plot{width:100%;min-width:0;max-width:none;padding-inline:12px}
+  #member-map .factor-plot svg{max-width:none}
+}

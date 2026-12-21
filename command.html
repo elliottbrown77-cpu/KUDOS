@@ -55,6 +55,9 @@ body:has(#brief[open]){overflow:hidden}
 #deck #when{min-width:0}
 #deck .preview{flex-shrink:0}
 header h1{text-wrap:balance}
+.num.missing,#deck .num.missing,.big.missing,#deck .briefing .big.missing{font-size:clamp(16px,2vw,21px);line-height:1.25;letter-spacing:-.4px}
+.metric b{font-size:14px;text-align:right}
+#deck .brief-metrics.many b{font-size:15px}
 
 [hidden]{display:none!important}#gate{max-width:610px;margin:40px auto}#deck table button{overflow-wrap:anywhere}#deck td:first-child button{font-size:15px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}#deck #when{max-width:740px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#deck .briefing .tag{overflow-wrap:anywhere}
 </style>
@@ -68,7 +71,7 @@ header h1{text-wrap:balance}
 <p class="sub" id="explain"></p><div class="scroll" id="matrix"></div></section>
 <section class="card"><h2>Briefing actions</h2><p class="sub">Whole unit across all eight teams · No report details</p><div class="follow" id="actions"></div></section>
 <details><summary>How to read these figures</summary>
-<p>Access and figures refresh every five minutes while visible. Participation counts members with a logged contribution. Winter uses current membership. Dated membership applies where available.</p><p>Progress is capped at the team target. Each linked challenge and each team has equal weight. Groups below five members and non-zero counts below five are withheld. A factor needs all its linked results. The dashed line shows elapsed time.</p><p>These figures reflect participation in challenges. They cannot establish personal fitness, fatigue, stress, safety or operational readiness. Keep participation voluntary. Use the authorised safety reporting route for hazards.</p></details>
+<p>Access and figures refresh every five minutes while visible. Participation counts members with a logged contribution. Winter uses current membership. Dated membership applies where available.</p><p>Unit results combine capped team progress before applying privacy checks. Each team target carries equal weight. Each person counts once towards the five-person threshold for each result. Small groups and results that would expose them are withheld. A dash means insufficient data. A true zero means no progress was recorded. The dashed line shows elapsed time.</p><p>These figures reflect participation in challenges. They cannot establish personal fitness, fatigue, stress, safety or operational readiness. Keep participation voluntary. Use the authorised safety reporting route for hazards.</p></details>
 <footer class="sub">Challenge progress cannot establish fitness for duty. · Restricted dashboard</footer></div></main>
 <dialog id="brief" aria-label="Personnel Warfighting Readiness Dashboard presentation"><div id="deck">
 <div class="flex"><div class="brand"><img alt="" src="./kudos-header.svg">KUDOS <span>Personnel Warfighting Readiness Dashboard</span></div><div id="when" class="context"></div><div class="preview">Restricted</div></div>

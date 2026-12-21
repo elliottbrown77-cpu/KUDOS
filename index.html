@@ -44,7 +44,7 @@
     }
     #kudos-notification-optin .btn{margin:0}
   </style>
-<link rel="stylesheet" href="member.css?v=1"></head>
+<link rel="stylesheet" href="member.css?v=2"></head>
 <body>
   <div id="app"></div>
   <div id="kudos-install-prompt" role="region" aria-label="Install KUDOS">
@@ -94,97 +94,12 @@
         : false;
       if (previewHandled) return;
 
-      await import('./app.js?v=combined-1');
+      await import('./app.js?v=manual-2');
       await import('./profile-team-first.js?v=team-first-2');
       await import('./challenge-teams.js?v=team-selector-2');
       await import('./rep-admin.js?v=recipient-1');
       await import('./push-notifications.js?v=push-onboarding-3');
     }
-
-    let kudosInstallEvent = null;
-
-    const installPrompt = () => document.getElementById('kudos-install-prompt');
-    const isStandalone = () =>
-      window.matchMedia('(display-mode: standalone)').matches ||
-      window.navigator.standalone === true;
-
-    const isIOS = () =>
-      /iPhone|iPad|iPod/i.test(navigator.userAgent) ||
-      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-
-    const hideInstallPrompt = () => {
-      const prompt = installPrompt();
-      if (prompt) prompt.style.display = 'none';
-    };
-
-    const showIOSInstallPrompt = () => {
-      if (!isIOS() || isStandalone()) return;
-
-      const dismissedAt = Number(localStorage.getItem('kudos_ios_install_dismissed') || 0);
-      const sevenDays = 7 * 24 * 60 * 60 * 1000;
-      if (dismissedAt && Date.now() - dismissedAt < sevenDays) return;
-
-      const prompt = installPrompt();
-      const title = document.getElementById('kudos-install-title');
-      const copy = document.getElementById('kudos-install-copy');
-      const button = document.getElementById('kudos-install-button');
-      if (!prompt || !title || !copy || !button) return;
-
-      title.textContent = 'Add KUDOS to your Home Screen';
-      copy.textContent = 'On iPhone: tap Share, choose “Add to Home Screen”, then tap Add.';
-      button.textContent = 'Got it';
-      button.dataset.installMode = 'ios';
-      prompt.style.display = 'flex';
-    };
-
-    window.addEventListener('beforeinstallprompt', event => {
-      event.preventDefault();
-      kudosInstallEvent = event;
-      const prompt = installPrompt();
-      const title = document.getElementById('kudos-install-title');
-      const copy = document.getElementById('kudos-install-copy');
-      const button = document.getElementById('kudos-install-button');
-
-      if (prompt && title && copy && button && !isStandalone()) {
-        title.textContent = 'Install KUDOS';
-        copy.textContent = 'Add the app to your phone for quicker access.';
-        button.textContent = 'Install';
-        button.dataset.installMode = 'native';
-        prompt.style.display = 'flex';
-      }
-    });
-
-    window.addEventListener('appinstalled', () => {
-      kudosInstallEvent = null;
-      hideInstallPrompt();
-    });
-
-    window.addEventListener('load', () => {
-      setTimeout(showIOSInstallPrompt, 1200);
-    });
-
-    document.addEventListener('click', async event => {
-      if (event.target?.id === 'kudos-install-dismiss') {
-        if (isIOS()) localStorage.setItem('kudos_ios_install_dismissed', String(Date.now()));
-        hideInstallPrompt();
-        return;
-      }
-
-      if (event.target?.id !== 'kudos-install-button') return;
-
-      if (event.target.dataset.installMode === 'ios') {
-        localStorage.setItem('kudos_ios_install_dismissed', String(Date.now()));
-        hideInstallPrompt();
-        return;
-      }
-
-      if (!kudosInstallEvent) return;
-      const promptEvent = kudosInstallEvent;
-      kudosInstallEvent = null;
-      await promptEvent.prompt();
-      await promptEvent.userChoice;
-      hideInstallPrompt();
-    });
 
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
@@ -245,6 +160,6 @@
       loadSdk();
     }
   </script>
-  <script defer src="native-download.js?v=1"></script>
+  <script defer src="native-download.js?v=2"></script>
 </body>
 </html>

@@ -3,13 +3,15 @@ const {labels,goals}={"labels":[["Physical","readiness"],["Increasing","resolve"
 'use strict';
 const $=id=>document.getElementById(id), names=labels.map(a=>a.join(' '));
 const esc=v=>String(v).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
-const pct=x=>x==null?'—':Math.round(x*100)+'%';
+const unknown='Insufficient data';
+const pct=x=>x==null?unknown:x>0&&x<.01?'<1%':x<1&&x>.99?'99%':Math.round(x*100)+'%';
+const bar=x=>Math.max(0,Math.min(100,(x??0)*100))+'%';
 const sum=a=>a.length&&a.every(Number.isFinite)?a.reduce((x,y)=>x+y,0):null;
 const mean=a=>sum(a)==null?null:sum(a)/a.length;
 const day=d=>Date.parse(d+'T00:00:00Z')/86400000;
 const format=n=>new Date(n*86400000).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'});
 let snapshot,selected=-1,w=1,term=false,f=6,all=[],weeks=[],first,last,asOf;
-const period=(i,n=w,t=term)=>snapshot.teams[i].periods[n+(t?'t':'w')];
+const period=(i,n=w,t=term)=>(i<0?snapshot.unit:snapshot.teams[i].periods)?.[n+(t?'t':'w')];
 const team=i=>i<0?'All teams':esc(snapshot.teams[i].name);
 const scope=()=>selected<0?all:[selected];
 const end=n=>Math.min(first+n*7-1,asOf);
@@ -21,35 +23,42 @@ function completion(i,j,n=w,t=term){
  return Number.isFinite(val)&&val>=0&&val<=100?val/100:null;
 }
 const score=(i,k,n=w,t=term)=>mean(linked(k).map(j=>completion(i,j,n,t)));
-const factor=(k,n=w,t=term)=>mean(scope().map(i=>score(i,k,n,t)));
+const fromUnit=(key,n=w,t=term)=>{
+ const v=period(-1,n,t)?.ratios?.[key];
+ return Number.isFinite(v)&&v>=0&&v<=100?v/100:null;
+};
+const factor=(k,n=w,t=term)=>selected<0?fromUnit(k,n,t):score(selected,k,n,t);
 function card(label,value,detail){
- return '<div class="card"><div class="tag">'+label+'</div><div class="num">'+(value??'—')+'</div><div class="sub">'+detail+'</div></div>';
+ return '<div class="card"><div class="tag">'+label+'</div><div class="num'+(value==null||value===unknown?' missing':'')+'">'+(value??unknown)+'</div><div class="sub">'+detail+'</div></div>';
 }
 function draw(){
  if(!snapshot)return;
- const ids=scope(),rows=ids.map(i=>period(i)),total=key=>sum(rows.map(r=>r?.[key]));
- const members=total('size'),active=total('active'),values=ids.flatMap(i=>goals.map((_,j)=>completion(i,j))),visible=values.filter(Number.isFinite);
- const count=visible.length+' of '+values.length+' targets visible';
+ const unit=selected<0,row=period(selected),members=row?.size,active=row?.active;
+ const values=goals.map((g,j)=>unit?fromUnit(g.title):completion(selected,j));
+ const progress=unit?fromUnit('total'):mean(values);
+ const targets=unit?row?.targets:values.length;
+ const met=unit?row?.met:progress==null?null:values.filter(v=>v===1).length;
  $('week').value=w;$('scope').value=selected;
  $('term').setAttribute('aria-pressed',term);$('weekly').setAttribute('aria-pressed',!term);
  $('range').textContent=range(w)+'  /  '+(snapshot.dated?'Dated team membership':'Current team membership');
- $('kpi').innerHTML=card('Participation',members&&active!=null?pct(active/members):'—',active==null?'Small group withheld':active+' of '+members+' enrolled')+
- card('Target progress',pct(mean(visible)),count)+card('Targets met',visible.length?visible.filter(v=>v===1).length+' / '+visible.length:null,'Visible targets only')+
- card('Recognition',total('recognition'),'Messages given');
+ $('kpi').innerHTML=card('Participation',members&&active!=null?pct(active/members):null,active==null?'Five contributors required':active+' of '+members+' enrolled')+
+ card('Target progress',pct(progress),progress==null?'Protected or incomplete results':(unit?'Whole unit':'Selected team')+' · '+targets+' targets')+
+ card('Targets met',met==null?null:met+' / '+targets,'Across the selected period')+
+ card('Recognition',row?.recognition,'Messages given');
  radar();
- const list=linked(f).map(j=>({j,v:mean(ids.map(i=>completion(i,j)))})).sort((a,b)=>(a.v??2)-(b.v??2));
+ const list=linked(f).map(j=>({j,v:values[j]})).sort((a,b)=>(a.v??2)-(b.v??2));
  const v=factor(f),low=list[0].j;
  const prompt=low===7?advice[6]:low===6?advice[7]:low>=8?advice[low]:low===5?advice[3]:low===4?'Offer a team activity that works for different abilities.':advice[0];
- $('insight').innerHTML='<div class="tag">'+team(selected)+' · '+(term?'Term to date':'Week '+w)+'</div><div class="pair"><h2>'+names[f]+'</h2><span class="big">'+pct(v)+'</span></div><p class="sub">'+(v==null?'Some linked results are unavailable or withheld.':'Elapsed time '+pct(pace())+' · Challenge progress')+'</p>'+
- '<div class="tag" style="margin-top:14px">Weekly trend</div><div class="history">'+weeks.slice(Math.max(0,w-6),w).map(m=>'<button data-w="'+m+'" aria-pressed="'+(m===w)+'"><b>'+pct(factor(f,m,false))+'</b><span><i style="height:'+pct(factor(f,m,false)??0)+'"></i></span>W'+m+'</button>').join('')+'</div>'+
- '<div class="tag">Linked challenges</div>'+list.map(({j,v})=>'<div class="metric"><div class="pair"><span>'+goals[j].title+'</span><b>'+pct(v)+'</b></div><div class="track"><i style="width:'+pct(v??0)+'"></i></div></div>').join('')+
- '<div class="advice"><b>At the next brief</b>'+(v==null?'Ask which activities people can fit into their shift. A dash means there is no publishable figure.':list[0].v>=pace()?'Ask which practice helped and whether another shift could use it.':prompt)+'</div>';
- $('explain').textContent='Select a factor to explore its challenges. Amber marks less than half the expected pace. A dash means withheld or unavailable.';
+ $('insight').innerHTML='<div class="tag">'+team(selected)+' · '+(term?'Term to date':'Week '+w)+'</div><div class="pair"><h2>'+names[f]+'</h2><span class="big'+(v==null?' missing':'')+'">'+pct(v)+'</span></div><p class="sub">'+(v==null?'Fewer than five contributors or unavailable results.':'Elapsed time '+pct(pace())+' · Challenge progress')+'</p>'+
+ '<div class="tag" style="margin-top:14px">Weekly trend</div><div class="history">'+weeks.slice(Math.max(0,w-6),w).map(m=>'<button data-w="'+m+'" aria-pressed="'+(m===w)+'"><b title="'+pct(factor(f,m,false))+'">'+(factor(f,m,false)==null?'—':pct(factor(f,m,false)))+'</b><span><i style="height:'+bar(factor(f,m,false))+'"></i></span>W'+m+'</button>').join('')+'</div>'+
+ '<div class="tag">Linked challenges</div>'+list.map(({j,v})=>'<div class="metric"><div class="pair"><span>'+goals[j].title+'</span><b>'+pct(v)+'</b></div><div class="track"><i style="width:'+bar(v)+'"></i></div></div>').join('')+
+ '<div class="advice"><b>At the next brief</b>'+(v==null||list.some(x=>x.v==null)?'Ask which activities people can fit into their shift. Protected results are excluded from coaching.':list[0].v>=pace()?'Ask which practice helped and whether another shift could use it.':prompt)+'</div>';
+ $('explain').textContent='Select a factor to explore its challenges. Amber marks less than half the expected pace. A dash means insufficient data.';
  $('matrix').innerHTML='<table><thead><tr><th>Team</th><th>Participation</th>'+names.map(l=>'<th>'+l+'</th>').join('')+'</tr></thead><tbody>'+all.map(i=>{
  const r=period(i);
- return '<tr><td><button data-t="'+i+'" aria-pressed="'+(i===selected)+'">'+team(i)+'</button></td><td>'+pct(r?.active==null?null:r.active/r.size)+'</td>'+names.map((name,j)=>{
+ return '<tr><td><button data-t="'+i+'" aria-pressed="'+(i===selected)+'">'+team(i)+'</button></td><td>'+(r?.active==null?'—':pct(r.active/r.size))+'</td>'+names.map((name,j)=>{
  const s=score(i,j);
- return '<td><button aria-label="'+team(i)+' · '+name+' '+pct(s)+'" data-t="'+i+'" data-f="'+j+'" aria-pressed="'+(selected===i&&f===j)+'" style="background:'+(s==null?'#edf2f6':s<.5*pace()?'#ffebcf':'rgba(31,163,137,'+(.05+.34*s)+')')+'">'+pct(s)+'</button></td>'
+ return '<td><button aria-label="'+team(i)+' · '+name+' '+pct(s)+'" data-t="'+i+'" data-f="'+j+'" aria-pressed="'+(selected===i&&f===j)+'" style="background:'+(s==null?'#edf2f6':s<.5*pace()?'#ffebcf':'rgba(31,163,137,'+(.05+.34*s)+')')+'">'+(s==null?'—':pct(s))+'</button></td>'
  }).join('')+'</tr>'}).join('')+'</tbody></table>';
  $('actions').innerHTML='<article><h3>'+Number(snapshot.pending)+' awaiting feedback</h3><p>Improvement ideas submitted this term without a recorded manager update. Check who will respond.</p></article><article><h3>Safety follow-up</h3><p>Review outstanding actions with the safety lead through the authorised reporting process.</p></article><article><h3>At the next review</h3><p>Ask what changed after the brief. Logged activity alone cannot establish operational readiness.</p></article>';
 }
@@ -84,7 +93,7 @@ function radar(){
  return '<g role="button" tabindex="0" data-f="'+i+'" aria-pressed="'+on+'" aria-label="'+names[i]+' '+pct(factor(i))+'"><path d="M260 198 L'+ax+' '+ay+'" stroke="transparent" stroke-width="18"/>'+
  (on?'<path d="M260 198 L'+ax+' '+ay+'" stroke="#ffe1a5" stroke-width="3" stroke-dasharray="5 4"/><path d="M260 198 L'+px+' '+py+'" stroke="#ffe1a5" stroke-width="4"/>':'')+
  (factor(i)==null?'':'<line x1="260" y1="198" x2="'+px+'" y2="'+py+'" stroke="#7fe4c7" stroke-width="2"/><circle cx="'+px+'" cy="'+py+'" r="5" fill="#8aeacc" stroke="#14354a" stroke-width="2"/>')+'<rect x="'+(x-65)+'" y="'+(y-31)+'" width="130" height="68" rx="12" stroke="'+(on?'#fff4db':'#568096')+'" fill="'+(on?'#ffe1a5':'#1b4159')+'"/><text text-anchor="middle" fill="'+(on?'#122e45':'white')+'" font-size="15" font-weight="650">'+
- lines.map((line,j)=>'<tspan x="'+x+'" y="'+(y-5-(lines.length-2)*8+15*j)+'">'+line+'</tspan>').join('')+'<tspan x="'+x+'" dy="18" font-weight="800" font-size="16" fill="'+(on?'#122e45':'#87efd1')+'">'+pct(factor(i))+'</tspan></text></g>';
+ lines.map((line,j)=>'<tspan x="'+x+'" y="'+(y-5-(lines.length-2)*8+15*j)+'">'+line+'</tspan>').join('')+'<tspan x="'+x+'" dy="18" font-weight="800" font-size="'+(factor(i)==null?12:16)+'" fill="'+(on?'#122e45':'#87efd1')+'">'+pct(factor(i))+'</tspan></text></g>';
  }).join('')+'</svg>';
  $('key').innerHTML='<span><i class="line"></i>'+(term?'Term progress':'Week '+w)+'</span>'+(ref?'<span><i class="line prior"></i>'+('Elapsed '+pct(pace()))+'</span>':'');
 }
@@ -138,7 +147,7 @@ function showBrief(){
   detail.querySelector('.tag').textContent='Challenge progress';
   slide.innerHTML='<div class="cards">'+$('kpi').innerHTML+'</div><div class="columns"><div class="card dark">'+$('plot').innerHTML+'<div class="flex key">'+$('key').innerHTML+'</div></div><div class="card briefing">'+detail.innerHTML+'</div></div>';
  }else if(page===1){
-  slide.innerHTML='<div class="card fullcard"><h2>Team comparison</h2><p class="sub">Select a percentage to explore its challenges. Amber marks less than half the expected pace.</p>'+$('matrix').innerHTML+'</div>';
+  slide.innerHTML='<div class="card fullcard"><h2>Team comparison</h2><p class="sub">Select a percentage to explore its challenges. A dash means insufficient data. Amber marks less than half the expected pace.</p>'+$('matrix').innerHTML+'</div>';
  }else{
   slide.innerHTML='<div class="card fullcard"><h2>Briefing actions</h2><p class="sub">Discussion prompts for the next brief</p><div class="follow">'+$('actions').innerHTML+'</div><h3>Questions for team leads</h3><p class="sub">What made it easier to take part? Where did work get in the way? What one change will we try before the next review?</p></div>';
  }
