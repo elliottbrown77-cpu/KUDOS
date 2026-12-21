@@ -9,10 +9,44 @@ const PSFS = [
   'Environment','Tooling & Equipment','Motivation','Personal Resilience'
 ];
 
+// Unauthenticated browser choices only. Never update another member's server permissions by profile ID.
+const privacyVersion='2026-12-17';
+const browserReceipt='kudos.participation';
+function rememberParticipation(profile){
+  if(localStorage.getItem('kudos_profile')!==profile)localStorage.removeItem('kudos.manual.choice');
+  localStorage.setItem(browserReceipt,JSON.stringify({notice:privacyVersion,profile,allowed:true,at:new Date().toISOString()}));
+  localStorage.setItem('kudos_profile',profile);
+}
+function rememberedParticipant(){
+  const id=localStorage.getItem('kudos_profile');
+  if(!id)return '';
+  try{
+    const choice=JSON.parse(localStorage.getItem(browserReceipt));
+    if(choice?.profile===id&&choice.notice===privacyVersion&&choice.allowed===true)return id;
+  }catch{}
+  localStorage.removeItem('kudos_profile');
+  return '';
+}
+function participationField(){
+  return `<div class="notice"><p>Joining is voluntary. You can decline or leave without disadvantage. Names, contributions, notes and scores may be visible without signing in and on shared displays. This browser remembers your choice. No wearable access is required.</p>
+  <label><input style="width:auto" type="checkbox" id="participate" required> I consent to taking part in KUDOS, including individual and team standings.</label></div>`;
+}
+function bindParticipation(){
+  document.getElementById('leaveBrowser')?.addEventListener('click',()=>{
+    localStorage.removeItem('kudos_profile');
+    localStorage.setItem(browserReceipt,JSON.stringify({notice:privacyVersion,allowed:false,at:new Date().toISOString()}));
+    localStorage.removeItem('kudos.manual.choice');
+    location.reload();
+  });
+  document.querySelector('#profileSelect')?.addEventListener('change',()=>{
+    const box=document.getElementById('participate');if(box)box.checked=false;
+  });
+}
+
 const state = {
   view: 'home',
   mode: SUPABASE_READY ? 'supabase' : 'demo',
-  profileId: localStorage.getItem('kudos_profile') || '',
+  profileId: rememberedParticipant(),
   teamFilter: '',
   profileFilter: '',
   challengeFilter: 'all',
@@ -131,6 +165,16 @@ async function loadPublishedSafetyLog(){
   throw new Error('The published Safety Log exceeded its supported range.');
 }
 
+async function readPages(make){
+ const data=[];
+ for(let start=0;start<100000;start+=500){
+  const result=await make().range(start,start+499);
+  if(result.error)return result;
+  data.push(...result.data);
+  if(result.data.length<500)return {data};
+ }
+ throw Error('Too many reporting rows. Narrow the period.');
+}
 async function loadSupabase(){
   const [teams,profiles,challenges,psfs,challengePsfs,challengeProgress,profileTotals,profileScores,teamScores,progressHistory,progressEntryFeed,safetyLog,achievementTotals,weeklyActivity,weeklyPsfEngagement,currentWeekHistory] = await Promise.all([
     supabase.from('teams').select('*').order('name'),
@@ -140,14 +184,14 @@ async function loadSupabase(){
     supabase.from('challenge_psfs').select('*'),
     supabase.from('challenge_progress').select('*'),
     // The view contains one row for every active profile × active challenge. Loading all rows can exceed Supabase's API row cap and silently truncate real contributions. Zero rows are equivalent to no contribution in the UI, so only fetch recorded contributions.
-    supabase.from('profile_challenge_totals').select('*').gt('contribution',0).order('challenge_id').order('profile_id'),
+    readPages(()=>supabase.from('profile_challenge_totals').select('*').gt('contribution',0).order('challenge_id').order('profile_id')),
     supabase.from('profile_scores').select('*'),
     supabase.from('team_scores').select('*'),
     loadAllProgressHistory(),
     loadAllProgressEntryFeed(),
     loadPublishedSafetyLog(),
     supabase.from('profile_achievement_totals').select('*'),
-    supabase.from('profile_weekly_activity').select('*').order('week_start'),
+    readPages(()=>supabase.from('profile_weekly_activity').select('*').order('week_start').order('profile_id')),
     // These tables grow every week; fetching the whole PSF table exceeded the 1,000-row API cap.
     supabase.from('profile_weekly_psf_engagement').select('*').eq('week_start',weekStartISO()),
     // Load current-week challenge details separately so the PSF source labels cannot be
@@ -411,7 +455,7 @@ function psfEngagementCard(profileId,teamId){
       <span class="summary-chevron">⌄</span>
     </summary>
     <div class="psf-metric-details">
-      <p class="help">Weekly coverage resets each Monday. A linked challenge contribution counts toward its PSFs; an Innovation contribution counts toward Tooling &amp; Equipment.</p>
+      <p class="help">Weekly coverage resets each Monday. A linked challenge contribution counts toward its PSFs; an Innovation contribution counts toward Environment &amp; Equipment.</p>
       <div class="psf-engagement-grid">${chips}</div>
       <div class="psf-portfolio-note">Your team's current challenge portfolio covers <strong>${portfolio.count}/9 PSFs</strong>. Grey factors are opportunities to broaden this week's performance habits.</div>
     </div>
@@ -537,7 +581,7 @@ function earnedBadges(profileId){
   const consistency=tierBadge(streak,[{min:2,label:'Bronze'},{min:4,label:'Silver'},{min:8,label:'Gold'}],'Consistency','∞',t=>`${t.min}+ consecutive active weeks.`);
   if(consistency) badges.push(consistency);
   if(Number(a.distinct_challenges||0)>=3) badges.push({title:'Team Player',icon:'T',description:'Contributed to at least 3 different challenges.',kind:'permanent'});
-  if(personalCappedChallenges(profileId)>=1) badges.push({title:'Challenge Finisher',icon:'✓',description:'Reached the 100-KUDOS personal cap on a challenge.',kind:'permanent'});
+  if(personalCappedChallenges(profileId)>=1) badges.push({title:'Challenge Finisher',icon:'✓',description:'Reached a personal challenge target.',kind:'permanent'});
   const recogniser=tierBadge(Number(a.recognition_entries||0),[{min:1,label:'Bronze'},{min:5,label:'Silver'},{min:10,label:'Gold'}],'Recogniser','★',t=>`${t.min}+ recognition submission${t.min===1?'':'s'}.`);
   if(recogniser) badges.push(recogniser);
   const ideas=tierBadge(Number(a.innovation_entries||0),[{min:1,label:'Bronze'},{min:3,label:'Silver'},{min:5,label:'Gold'}],'Idea Generator','↗',t=>`${t.min}+ innovation submission${t.min===1?'':'s'}.`);
@@ -597,13 +641,13 @@ function kudosStatusCard(profileId){
   const newBadges=detectNewBadges(profileId,badges);
   const newTitles=new Set(newBadges.map(b=>b.title));
   const next=nextBadgeGoal(profileId);
-  return `<details class="card metric kudos-metric-dropdown ${newBadges.length?'new-badge-alert':''}">
+  return `<details open class="card metric kudos-metric-dropdown ${newBadges.length?'new-badge-alert':''}">
     <summary class="kudos-metric-summary">
       <div>
         <div class="label">My KUDOS score</div>
         <div class="value">${fmt(r.score)}</div>
         <div class="metric-rank">${kudosRankTag(profileId,true)}</div>
-        <div class="sub">Challenge score from % of target + 20 KUDOS contributions</div>
+        <div class="sub">${badges.length} badges · View achievements</div>
       </div>
       ${newBadges.length?`<span class="new-badge-callout">NEW BADGE${newBadges.length>1?'S':''}</span>`:''}
       <span class="summary-chevron">⌄</span>
@@ -629,7 +673,7 @@ function header(){
   const p=currentProfile();
   const rank=p?kudosRanking(p.id):null;
   return `<header class="topbar"><div class="brand"><img class="kudos-brand-symbol" src="kudos-header.svg?v=brand-colours-1" alt="KUDOS K plus token" width="48" height="48"><div><strong>KUDOS</strong><small>CHF Human Performance</small></div></div>
-  <button class="profile-chip" data-action="profile"><div>${esc(p?.name||'Select profile')}</div><span>${esc(p?teamName(p.team_id):'')}${rank?` • ${esc(rank.tag)}`:''}</span></button></header>`;
+  ${staffAvailable()?staffButton():''}<button class="profile-chip" data-action="profile"><div>${esc(p?.name||'Select profile')}</div><span>${esc(p?teamName(p.team_id):'')}${rank?` • ${esc(rank.tag)}`:''}</span></button></header>`;
 }
 function nav(){
   const items=[['home','⌂','Home'],['challenges','◎','Challenges'],['log','＋','Log'],['progress','↗','Progress'],['reports','▥','Reports'],['safetylog','⚠','Safety Log'],['contribute','★','Contribute'],['rep','⚙','Admin/ Rep']];
@@ -646,10 +690,10 @@ function crests(){return `<div class="crest-row">${[['chf-crest.png','CHF'],['84
 function progressCard(c,profileId=state.profileId){
   const s=challengeStats(c), mine=personalContribution(profileId,c), pc=clamp(s.completion*100,0,100);
   return `<article class="card challenge-card"><div class="challenge-head"><div><h3>${esc(c.title)}</h3><div class="score-badge">${esc(teamName(c.team_id))}</div></div><span class="unit-badge">${esc(c.unit)}</span></div>
-  <div class="challenge-desc">${esc(c.description||'')}</div><div class="progress-track"><div class="progress-fill" style="width:${pc}%"></div></div>
+  ${portalMeasure(c)}<div class="challenge-desc">${esc(c.description||'')}</div><div class="progress-track"><div class="progress-fill" style="width:${pc}%"></div></div>
   <div class="progress-line"><span><strong>${fmt(s.actual)}</strong> / ${fmt(s.target)} ${esc(c.unit)}</span><span><strong>${pct(s.completion)}</strong></span></div>
-  <div class="progress-line"><span>My contribution: <strong>${fmt(mine)} ${esc(c.unit)}</strong></span><span>${s.contributors} contributor${s.contributors===1?'':'s'}</span></div>
-  <div class="tags">${(c.psfs||[]).map(x=>`<span class="tag">${esc(x)}</span>`).join('')}</div>
+  <div class="progress-line"><span>Manual contribution: <strong>${fmt(mine)} ${esc(c.unit)}</strong></span><span>${s.contributors} contributor${s.contributors===1?'':'s'}</span></div>
+  <div class="tags">${connectedMeasure({...c,factors:c.psfs}).factors.filter(name=>visibleFactor({name})).map(x=>`<span class="tag">${esc(factorCaption(x))}</span>`).join('')}</div>
   <div class="actions"><button class="btn primary small" data-log="${c.id}">Add progress</button><button class="btn ghost small" data-detail="${c.id}">View progress</button></div></article>`;
 }
 
@@ -660,31 +704,31 @@ function contributionQuickActions(home=false){
       <div class="contribution-icon">!</div>
       <div>
         <div class="eyebrow">FLIGHT SAFETY</div>
-        <h3>Report a safety issue</h3>
+        <h3>Log safety issue</h3>
         <p class="challenge-desc">Record a safety concern or good catch with a short description. The submission is attributed to your selected KUDOS profile.</p>
         <div class="score-badge">1 safety contribution • +20 KUDOS</div>
       </div>
-      <button class="btn safety-btn" data-special="safety">Report safety issue</button>
+      <button class="btn safety-btn" data-special="safety">Log safety issue</button>
     </div>
     <div class="card contribution-card">
       <div class="contribution-icon">★</div>
       <div>
         <div class="eyebrow">RECOGNITION</div>
-        <h3>Recognise someone</h3>
-        <p class="challenge-desc">Nominate anyone by name — they do not need to have a KUDOS profile.</p>
+        <h3>Give recognition</h3>
+        <p class="challenge-desc">Choose a KUDOS profile to recognise a teammate.</p>
         <div class="score-badge">1 recognition • +20 KUDOS</div>
       </div>
-      <button class="btn primary" data-special="recognition">Submit recognition</button>
+      <button class="btn primary" data-special="recognition">Give recognition</button>
     </div>
     <div class="card contribution-card">
       <div class="contribution-icon">↗</div>
       <div>
         <div class="eyebrow">INNOVATION</div>
-        <h3>Submit an idea</h3>
-        <p class="challenge-desc">Suggest something that makes the team safer, simpler or more effective. Innovation contributions also count toward the <strong>Tooling &amp; Equipment</strong> Performance Shaping Factor.</p>
+        <h3>Suggest improvement</h3>
+        <p class="challenge-desc">Suggest something that makes the team safer, simpler or more effective. Innovation contributions also count toward the <strong>Environment &amp; Equipment</strong> Performance Shaping Factor.</p>
         <div class="score-badge">1 idea • +20 KUDOS</div>
       </div>
-      <button class="btn primary" data-special="innovation">Submit innovation</button>
+      <button class="btn primary" data-special="innovation">Suggest improvement</button>
     </div>
   </div>`;
 }
@@ -692,15 +736,14 @@ function contributionQuickActions(home=false){
 function homeView(){
   const p=currentProfile(), team=p?.team_id || state.teamFilter, challenges=activeTeamChallenges(team), avg=teamAverage(team), cov=psfCoverage(team);
   return `<section class="hero"><div><h1 class="hero-brand"><img src="kudos-hero.svg?v=brand-colours-1" alt="KUDOS — Human Performance Optimisation" width="1700" height="495"></h1><p>Team challenges built around the factors that shape performance.</p><span class="strap">READY TO LEAD • READY TO FIGHT • READY TO WIN</span></div></section>
-  <div class="section-title"><h2>${esc(teamName(team))} overview</h2><p>${state.mode==='demo'?'Demo mode – ready for Supabase':'Live shared data'}</p></div>
-  <div class="grid four">${kudosStatusCard(p?.id)}
-  <div class="card metric"><div class="label">Team KUDOS score</div><div class="value">${fmt(teamScore(team))}</div><div class="sub">Combined individual contribution</div></div>
-  <div class="card metric"><div class="label">Challenge completion</div><div class="value">${pct(avg)}</div><div class="sub">Average capped at 100% per challenge</div></div>
-  ${psfEngagementCard(p?.id,team)}</div>
-  <div class="section-title contribution-title"><h2>Make a contribution</h2><p>Safety • Recognition • Innovation</p></div>
-  <div class="card scoring-explainer"><strong>How KUDOS scoring works</strong><div class="help">Challenge progress still tracks the real measure, such as kg or km. Your KUDOS score comes from the share of the team target you contribute: <strong>1% of target = 10 KUDOS</strong>, up to a maximum of <strong>100 KUDOS per person per challenge</strong>. Each <strong>Recognition</strong>, <strong>Innovation</strong> and <strong>Flight Safety</strong> submission is worth <strong>20 KUDOS</strong>.</div></div>
+  ${p?weeklyCard(p):''}
+  <div class="section-title"><h2>${esc(teamName(team))}</h2><span>${pct(avg)} complete</span></div>
+  ${standings(team)}
+  <button class="btn primary" data-view="log">＋ Log a contribution</button>
+  ${p?'<section class="factor-map" id="member-map" aria-label="Performance shaping factors"></section>'+kudosStatusCard(p.id):''}
   ${contributionQuickActions(true)}
-  <div class="section-title"><h2>Current challenges</h2><p>${challenges.length} active</p></div><div class="grid two">${challenges.slice(0,6).map(c=>progressCard(c)).join('')||'<div class="empty">No active challenges for this team.</div>'}</div>${crests()}`;
+  ${scoringGuide(challenges)}
+  <div class="section-title"><h2>Team challenges</h2><p>${challenges.length} active</p></div><div class="grid two">${challenges.map(c=>progressCard(c)).join('')||'<div class="empty">No active challenges for this team.</div>'}</div>${crests()}`;
 }
 
 function challengesView(){
@@ -715,12 +758,13 @@ function challengesView(){
 function logView(challengeId=''){
   const p=currentProfile(), cs=activeTeamChallenges(p?.team_id).filter(c=>c.source_type==='progress');
   const selected=challengeId||state.challengeFilter!=='all'?challengeId||state.challengeFilter:'';
-  return `<div class="section-title"><h2>Log KUDOS progress</h2><p>One action • one measure • one team target</p></div><div class="card form-card">
+  return `<div class="section-title">${history.state?.chartLog?'<button class="btn ghost" data-chart-back>← Back to PSFs</button>':''}<h2>Log KUDOS progress</h2><p>One action • one measure • one team target</p></div><div class="card form-card">
   <form id="progressForm"><div class="field"><label>Profile</label><input value="${esc(p?.name||'')}" disabled><div class="help">Profile is remembered on this device.</div></div>
   <div class="field"><label>Challenge</label><select id="progressLogChallenge" name="challenge_id" required><option value="">Choose challenge</option>${cs.map(c=>`<option value="${c.id}" ${c.id===selected?'selected':''}>${esc(c.title)} — ${esc(c.unit)}</option>`).join('')}</select></div>
   <div class="field"><label>Value</label><input id="progressLogValue" name="value" type="number" step="any" min="0" required placeholder="Enter your contribution"><div id="progressLogValueHelp" class="help"></div></div>
   <div class="field"><label>Date</label><input name="date" type="date" value="${today()}" required></div>
   <div class="field"><label>Note <span class="help">optional</span></label><textarea name="note" placeholder="Short context if useful"></textarea></div>
+  ${browserActivityAllowed()?'<button type="button" class="btn ghost" data-stop-manual>Withdraw manual activity consent</button>':'<label><input type="checkbox" style="width:auto" required id="manualConsent"> I consent to KUDOS using my manual activity and health entries from this browser for challenge progress, scores and public reporting until I withdraw.</label>'}
   <button class="btn primary" type="submit">Add to team progress</button></form></div>`;
 }
 
@@ -1044,6 +1088,7 @@ function reportsView(){
     ${reportsFreshness()}
     ${reportsDashboard()}`;
   return `<div class="section-title"><h2>Reports</h2><p>Individual contribution and team standings</p></div>
+    ${state.authUser&&state.workspaceAccess?.some(a=>a.active&&a.role==='workspace_admin')?'<p><a class="btn navy" href="./command.html">Personnel Warfighting Readiness Dashboard</a></p>':''}
     <div class="report-view-switch" role="group" aria-label="Report view">
       <button class="btn ${dashboard?'navy':'ghost'}" type="button" data-report-view="dashboard" aria-pressed="${dashboard}">Dashboard</button>
       <button class="btn ${dashboard?'ghost':'navy'}" type="button" data-report-view="details" aria-pressed="${!dashboard}">Detailed reports</button>
@@ -1062,39 +1107,6 @@ const dashboardCategories=[
   {name:'Learn',match:/\b(learn\w*|share|brief\w*)\b/i},
   {name:'Sleep',match:/\b(sleep\w*|recovery nights?)\b/i}
 ];
-
-function dashboardChallengePoints(value,challenge){
-  return Number(challenge.target)>0 ? clamp(value/Number(challenge.target)*1000,0,100) : 0;
-}
-
-function dashboardPeriodScores(challenges,day){
-  const entries=state.mode==='demo'
-    ? state.data.progress.map(e=>({...e,entry_date:e.date,daily_value:e.value}))
-    : state.data.progressHistory||[];
-  const profiles=new Map(state.data.profiles.map(p=>[p.id,p]));
-  const totals=new Map();
-  const daily=new Map();
-  const monthly=new Map();
-  const teams=new Map();
-  const month=day.slice(0,7);
-  const add=(map,id,value)=>map.set(id,(map.get(id)||0)+value);
-  for(const entry of [...entries].sort((a,b)=>String(a.entry_date).localeCompare(String(b.entry_date)))){
-    const challenge=challenges.get(entry.challenge_id);
-    if(!challenge||!profiles.has(entry.profile_id)||!entry.entry_date||entry.entry_date>day) continue;
-    if(entry.entry_date<challenge.start_date||entry.entry_date>challenge.end_date) continue;
-    const key=JSON.stringify([entry.profile_id,entry.challenge_id]);
-    const previous=totals.get(key)||0;
-    const current=previous+Number(entry.daily_value||0);
-    totals.set(key,current);
-    const earned=dashboardChallengePoints(current,challenge)-dashboardChallengePoints(previous,challenge);
-    if(entry.entry_date===day) add(daily,entry.profile_id,earned);
-    if(entry.entry_date.startsWith(month)){
-      add(monthly,entry.profile_id,earned);
-      add(teams,challenge.team_id,earned);
-    }
-  }
-  return {daily,monthly,teams};
-}
 
 function dashboardChart(title,caption,teams,series){
   const rows=teams.map(t=>{
@@ -1116,7 +1128,14 @@ function dashboardChart(title,caption,teams,series){
 function reportsDashboard(){
   const {teams,profiles}=state.data;
   const challenges=new Map(state.data.challenges.filter(c=>c.active!==false&&c.source_type==='progress').map(c=>[c.id,c]));
-  const period=dashboardPeriodScores(challenges,today());
+  const actions=new Map(),monthly=new Map(),daily=new Map();
+  for(const e of state.data.progressHistory||[]){
+    const c=challenges.get(e.challenge_id);
+    if(!c||e.entry_date<c.start_date||e.entry_date>c.end_date||e.entry_date>today())continue;
+    if(e.entry_date===today())daily.set(e.profile_id,(daily.get(e.profile_id)||0)+1);
+    if(e.entry_date.slice(0,7)===today().slice(0,7))monthly.set(e.profile_id,(monthly.get(e.profile_id)||0)+1);
+  }
+  for(const p of profiles)actions.set(p.id,profileScore(p.id));
   const overall=new Map(teams.map(t=>[t.id,teamScore(t.id)]));
   const best=(items,values)=>{
     const rows=items.map(x=>({name:x.name,points:values.get(x.id)||0})).filter(x=>x.points>0)
@@ -1124,9 +1143,9 @@ function reportsDashboard(){
     return rows.length?{name:rows.filter(x=>x.points===rows[0].points).map(x=>x.name).join(' / '),points:rows[0].points}:null;
   };
   const cards=[
-    ['Today’s top contributor',best(profiles,period.daily),'Challenge points'],
-    ['This month’s top contributor',best(profiles,period.monthly),'Challenge points'],
-    ['This month’s best team',best(teams,period.teams),'Challenge points'],
+    ['Today’s top contributor',best(profiles,daily),'Manual challenge days'],
+    ['This month’s top contributor',best(profiles,monthly),'Manual challenge days'],
+    ['Overall top contributor',best(profiles,actions),'KUDOS points'],
     ['Overall best team',best(teams,overall),'KUDOS points']
   ];
   const innovations=new Map(teams.map(t=>[t.id,0]));
@@ -1150,17 +1169,15 @@ function reportsDashboard(){
       if(p.team_id!==challenge.team_id) continue;
       const contribution=state.mode==='demo'?personalContribution(p.id,challenge):
         profileTotals.get(JSON.stringify([p.id,challenge.id]))||0;
-      const points=dashboardChallengePoints(contribution,challenge);
-      category.values.set(challenge.team_id,(category.values.get(challenge.team_id)||0)+points);
-      const value=usesRecordedValue?(hasMatchingUnit?contribution:0):points;
+      const value=usesRecordedValue?(hasMatchingUnit?contribution:0):contribution;
       if(value>0) category.people.set(p,(category.people.get(p)||0)+value);
     }
   }
   const leaderboards=series.map(category=>{
-    const unit=category.steps?'steps':category.distance?'km':'pts';
-    const label=category.steps?'Steps':category.distance?'Distance (km)':'Score';
+    const unit=category.steps?'steps':category.distance?'km':category.name==='Sleep'?'nights':'activities';
+    const label=category.steps?'Steps':category.distance?'Distance (km)':'Count';
     const leaders=[...category.people].sort(([a,x],[b,y])=>y-x||a.name.localeCompare(b.name)).slice(0,5);
-    return `<section class="dashboard-panel"><header><h3>${category.name}</h3><span>${label}</span></header>
+    return `<section class="dashboard-panel"><header><h3>${category.name} · manual</h3><span>${label}</span></header>
     ${leaders.length?`<ol class="dashboard-leaders">${leaders.map(([p,value],i)=>`<li>${rankPill(i+1)}<span>${esc(p.name)}</span><strong>${fmt(value)} ${unit}</strong></li>`).join('')}</ol>`
       :`<p class="help dashboard-empty">${category.hasChallenge?'No contributions yet.':category.steps||category.distance?`No active challenge measured in ${unit}.`:'No active challenge in this category.'}</p>`}</section>`;
   });
@@ -1169,7 +1186,7 @@ function reportsDashboard(){
       <strong>${leader?esc(leader.name):'No leader yet'}</strong>
       <span>${leader?`${fmt(leader.points)} · `:''}${metric}</span></section>`).join('')}</div>
     <div class="dashboard-grid">${leaderboards.slice(0,3).join('')}
-      ${dashboardChart('Team points by category','Points from the six dashboard challenge categories.',teams,series)}
+      ${dashboardChart('Team standings','Official KUDOS points this term.',teams,[{name:'KUDOS',values:overall}])}
       ${leaderboards.slice(3).join('')}
       ${dashboardChart('Innovation ideas by team','Total ideas in the current KUDOS scoring period.',teams,[{name:'Ideas',values:innovations}])}
     </div>
@@ -1501,18 +1518,21 @@ function profileModal(required=false){
   return `<div class="modal-backdrop" id="modal"><div class="modal"><h2>${required?'Welcome to KUDOS':'Select your profile'}</h2>
     <p class="challenge-desc">${required?'Choose an existing profile or create yours to continue. ':''}KUDOS remembers the selection only in this browser/device. Ordinary users do not need a password.</p>
     <div class="field"><label>Profile</label><select id="profileSelect">${placeholder}${options}</select></div>
+    ${participationField()}
     <div class="actions">
       <button class="btn primary" data-action="saveProfile">Use this profile</button>
       <button class="btn ghost" data-action="newProfile">Create profile</button>
       ${required?'':'<button class="btn ghost" data-action="closeModal">Cancel</button>'}
     </div>
+    ${hasCurrent?'<button type="button" class="btn ghost" id="leaveBrowser">Withdraw on this browser</button>':''}
+    <p class="help">To decline, close this page. To leave across devices or request erasure, email Ell_brown@outlook.com. Turning off this browser does not remove previous records or stop phone sharing.</p>
     <div class="notice" style="margin-top:14px">Your selection is stored locally on this device. A new browser or device will ask you to select or create a profile again. ${privacyLink}</div>
   </div></div>`;
 }
 
 function newProfileModal(){
   const required=!currentProfile();
-  return `<div class="modal-backdrop" id="modal"><div class="modal"><h2>Create your KUDOS profile</h2><form id="profileForm"><div class="field"><label>Name</label><input name="name" required placeholder="Full name"></div><div class="field"><label>Team</label><select name="team_id" required>${state.data.teams.map(t=>`<option value="${t.id}">${esc(t.name)}</option>`).join('')}</select></div><div class="notice">Profiles are deliberately simple. Do not put sensitive personal data into KUDOS. ${privacyLink}</div><div class="actions" style="margin-top:14px"><button class="btn primary" type="submit">Create profile</button>${required?'<button class="btn ghost" type="button" data-action="backToProfiles">Back to profile selection</button>':'<button class="btn ghost" type="button" data-action="closeModal">Cancel</button>'}</div></form></div></div>`;
+  return `<div class="modal-backdrop" id="modal"><div class="modal"><h2>Create your KUDOS profile</h2><form id="profileForm"><div class="field"><label>Name</label><input name="name" required placeholder="Full name"></div><div class="field"><label>Team</label><select name="team_id" required>${state.data.teams.map(t=>`<option value="${t.id}">${esc(t.name)}</option>`).join('')}</select></div><div class="notice">Profiles are deliberately simple. Do not put sensitive personal data into KUDOS. ${privacyLink}</div>${participationField()}<div class="actions" style="margin-top:14px"><button class="btn primary" type="submit">Create profile</button>${required?'<button class="btn ghost" type="button" data-action="backToProfiles">Back to profile selection</button>':'<button class="btn ghost" type="button" data-action="closeModal">Cancel</button>'}</div></form></div></div>`;
 }
 
 function recognitionDirectory(sender){
@@ -1555,14 +1575,14 @@ function bindRecipient(form){
 function specialModal(type,directory=null){
   const p=currentProfile();
   const creator=`${esc(p?.name||'No profile selected')} • ${esc(teamName(p?.team_id))}`;
-  if(type==='recognition') return `<div class="modal-backdrop" id="modal"><div class="modal"><h2>Recognise someone</h2>
+  if(type==='recognition') return `<div class="modal-backdrop" id="modal"><div class="modal"><h2>Give recognition</h2>
     <div class="creator-strip"><strong>Submitted by:</strong> ${creator}</div>
     <form id="specialForm" data-type="recognition">
       ${recipientFields(directory||recognitionDirectory(p))}
       <div class="field"><label>Why are you recognising them?</label><textarea name="reason" required maxlength="3000" placeholder="Describe what they did and why it deserves recognition"></textarea></div>
-      <button class="btn primary" type="submit">Submit recognition (+20 KUDOS)</button>
-    </form></div></div>`;
-  if(type==='innovation') return `<div class="modal-backdrop" id="modal"><div class="modal"><h2>Submit an innovation</h2>
+      <button class="btn primary" type="submit">Give recognition (+20 KUDOS)</button>
+    <button type="button" class="btn ghost" data-action="closeModal">Cancel</button></form></div></div>`;
+  if(type==='innovation') return `<div class="modal-backdrop" id="modal"><div class="modal"><h2>Suggest improvement</h2>
     <div class="creator-strip"><strong>Submitted by:</strong> ${creator}</div>
     <form id="specialForm" data-type="innovation">
       <div class="field"><label>Category</label><select name="category" required>
@@ -1573,17 +1593,17 @@ function specialModal(type,directory=null){
       </select></div>
       <div class="field"><label>Title</label><input name="title" required maxlength="180" placeholder="Short, clear idea"></div>
       <div class="field"><label>Description</label><textarea name="description" required maxlength="4000" placeholder="What could be better and what do you suggest?"></textarea></div>
-      <button class="btn primary" type="submit">Submit idea (+20 KUDOS)</button>
-    </form></div></div>`;
-  return `<div class="modal-backdrop" id="modal"><div class="modal safety-modal"><h2>Report a Flight Safety issue</h2>
+      <button class="btn primary" type="submit">Suggest improvement (+20 KUDOS)</button>
+    <button type="button" class="btn ghost" data-action="closeModal">Cancel</button></form></div></div>`;
+  return `<div class="modal-backdrop" id="modal"><div class="modal safety-modal"><h2>Log safety issue</h2>
     <div class="creator-strip"><strong>Submitted by:</strong> ${creator}</div>
     <div class="safety-warning">Give enough detail for the issue to be understood, but do not enter classified, protectively marked or otherwise security-sensitive information. Use the authorised Flight Safety reporting system where formal occurrence reporting is required.</div>
     <form id="specialForm" data-type="safety">
       <div class="field" style="margin-top:14px"><label>Category</label><input name="category" required maxlength="160" placeholder="e.g. Hazard / good catch / equipment / process"></div>
       <div class="field"><label>Description of the issue</label><textarea name="description" required maxlength="4000" placeholder="Briefly describe what you observed, why it matters and any immediate action taken"></textarea></div>
       <div class="field"><label>External reference <span class="help">optional</span></label><input name="external_reference" maxlength="200" placeholder="Reference from an authorised reporting system, if available"></div>
-      <button class="btn safety-btn" type="submit">Submit Flight Safety report (+20 KUDOS)</button>
-    </form></div></div>`;
+      <button class="btn safety-btn" type="submit">Log safety issue (+20 KUDOS)</button>
+    <button type="button" class="btn ghost" data-action="closeModal">Cancel</button></form></div></div>`;
 }
 
 function adminLoginModal(){
@@ -1664,6 +1684,7 @@ function render(extra=''){
   if(!state.data){ content.innerHTML='<div class="empty">Loading KUDOS…</div>'; return; }
   content.innerHTML=page()+extra;
   bind();
+  bindPortal();
   syncFireTvStatus();
   requestAnimationFrame(animateHomeMetricNumbers);
 }
@@ -1675,14 +1696,18 @@ async function submitProfile(fd){
   const name=String(fd.get('name')||'').trim(), team_id=fd.get('team_id');
   if(!name||!team_id) return;
   if(state.mode==='demo'){
-    const rec={id:uid('PROF'),name,team_id,role:'user',active:true}; state.data.profiles.push(rec); saveDemo(); state.profileId=rec.id; state.profileFilter=rec.id; state.teamFilter=team_id; localStorage.setItem('kudos_profile',rec.id); state.notice='Saved. Your profile is ready.'; closeModal(); return;
+    const rec={id:uid('PROF'),name,team_id,role:'user',active:true}; state.data.profiles.push(rec); saveDemo(); state.profileId=rec.id; state.profileFilter=rec.id; state.teamFilter=team_id; rememberParticipation(rec.id); state.notice='Saved. Your profile is ready.'; closeModal(); return;
   }
-  const {data,error}=await supabase.from('profiles').insert({name,team_id,role:'user',active:true}).select().single(); if(error) throw error; state.profileId=data.id; state.profileFilter=data.id; state.teamFilter=data.team_id; localStorage.setItem('kudos_profile',data.id); state.notice='Saved. Your profile is ready.'; await refresh();
+  const {data,error}=await supabase.from('profiles').insert({name,team_id,role:'user',active:true}).select().single(); if(error) throw error; state.profileId=data.id; state.profileFilter=data.id; state.teamFilter=data.team_id; rememberParticipation(data.id); state.notice='Saved. Your profile is ready.'; await refresh();
 }
 
 async function submitProgress(fd){
+  if((!browserActivityAllowed()&&!document.getElementById('manualConsent')?.checked)||rememberedParticipant()!==state.profileId)throw Error('Review your profile and activity choices first.');
+  if(!browserActivityAllowed())localStorage.setItem('kudos.manual.choice',JSON.stringify({scope:'manual-v2',notice:privacyVersion,profile:state.profileId,at:new Date().toISOString()}));
   const p=currentProfile(); const record={id:uid('PU'),profile_id:p.id,challenge_id:fd.get('challenge_id'),value:Number(fd.get('value')),date:fd.get('date'),note:String(fd.get('note')||'').trim()};
   const challenge=challengeById(record.challenge_id);
+  if(!challenge||challenge.team_id!==p.team_id||!Number.isFinite(record.value)||record.value<=0)throw Error('Choose an active team challenge and a positive value.');
+  if(record.date<challenge.start_date||record.date>challenge.end_date||record.date>today())throw Error('Choose a date within the challenge, up to today.');
   if((challenge?.origin_group_id||challenge?.challenge_group_id)==='14925ec9-8cda-4371-96a5-7c666439411f' && record.value!==1){
     throw new Error('Recovery Nights can only be logged one night at a time. Enter 1 for each qualifying night.');
   }
@@ -1878,6 +1903,7 @@ async function deleteAdminEntry(type,id){
 }
 
 function bind(){
+  bindParticipation();
   document.querySelector('[data-action="reportDisplay"]')?.addEventListener('click',toggleReportDisplay);
   document.querySelector('[data-action="fireTv"]')?.addEventListener('click',startFireTvDisplay);
   document.querySelector('[data-action="retryFireTv"]')?.addEventListener('click',playFireTvLoop);
@@ -1887,7 +1913,7 @@ function bind(){
     document.querySelector(`[data-report-view="${state.reportView}"]`)?.focus();
   });
   document.querySelectorAll('[data-view]').forEach(b=>b.onclick=async()=>{
-    const next=b.dataset.view;
+    const next=b.dataset.view;if(history.state?.chartLog)history.replaceState(null,'');
     state.view=next;state.notice='';
     if((next==='reports'||next==='safetylog') && state.mode==='supabase'){
       document.getElementById('app').innerHTML='<div class="empty">Refreshing live KUDOS data…</div>';
@@ -1900,10 +1926,10 @@ function bind(){
   document.querySelector('[data-action="backToProfiles"]')?.addEventListener('click',()=>showModal(profileModal(true)));
   document.querySelector('[data-action="saveProfile"]')?.addEventListener('click',()=>{
     const v=document.getElementById('profileSelect')?.value||'';
-    if(!v) return;
-    state.profileId=v;
+    if(!v||!document.getElementById('participate')?.reportValidity()) return;
+    mapMode=mapSpoke=0;state.challengeFilter="all";state.profileId=v;
     state.profileFilter=v;
-    localStorage.setItem('kudos_profile',v);
+    rememberParticipation(v);
     state.teamFilter=profileById(v)?.team_id||state.teamFilter;
     state.data.contributionFollowups=[];
     closeModal();
@@ -1938,21 +1964,22 @@ function bind(){
     const input=document.getElementById('progressLogValue');
     const help=document.getElementById('progressLogValueHelp');
     if(!select||!input) return;
-    const challenge=challengeById(select.value);
+    const challenge=challengeById(select.value);if(input.readOnly)input.value='';
     const isRecovery=(challenge?.origin_group_id||challenge?.challenge_group_id)==='14925ec9-8cda-4371-96a5-7c666439411f';
-    if(isRecovery){
+    if(help)help.closest('.field').querySelector('label').textContent=challenge?.unit==='burn points'?'Value in Burn points':'Value';
+    if(isRecovery||['nights','pauses','reviews','shares'].includes(challenge?.unit)){
       input.value='1';
       input.min='1';
       input.max='1';
       input.step='1';
       input.readOnly=true;
-      if(help) help.textContent='Recovery Nights are logged one night at a time.';
+      if(help)help.innerHTML=portalMeasure(challenge)+(challenge.title==='Learn & Share'?'Learn a skill or share one. Either counts.':'One per day.');
     }else{
       input.removeAttribute('max');
       input.min='0';
       input.step='any';
       input.readOnly=false;
-      if(help) help.textContent='';
+      if(help)help.innerHTML=challenge?portalMeasure(challenge):'';
     }
   };
   document.getElementById('progressLogChallenge')?.addEventListener('change',syncProgressLogValueRules);
@@ -2023,4 +2050,1312 @@ document.addEventListener('visibilitychange',()=>{
 });
 window.setInterval(refreshVisibleReports,15000);
 if('serviceWorker' in navigator) navigator.serviceWorker.register('./service-worker.js?v=static-only-v20-20261106', {updateViaCache:'none'}).catch(()=>{});
+const reviewCatalogue={"activities": [{"title": "Walk Together", "activity": "steps", "unit": "steps", "factors": ["Physical Conditioning", "Fatigue", "Stress", "Time Pressure"]}, {"title": "Run Together", "activity": "run", "unit": "km", "factors": ["Physical Conditioning", "Fatigue", "Stress", "Time Pressure"]}, {"title": "Cycle Together", "activity": "cycle", "unit": "km", "factors": ["Physical Conditioning", "Fatigue", "Stress", "Time Pressure"]}, {"title": "Row Together", "activity": "row", "unit": "km", "factors": ["Physical Conditioning", "Fatigue", "Stress", "Time Pressure"]}, {"title": "Lift Together", "activity": "strength", "unit": "kg", "factors": ["Physical Conditioning", "Fatigue", "Stress", "Time Pressure"]}, {"title": "Reset together", "activity": "pauses", "unit": "pauses", "factors": ["Stress", "Time Pressure", "Fatigue", "Cognitive Workload"]}, {"title": "Learn & Share", "activity": "shares", "unit": "shares", "factors": ["Cognitive Workload", "Motivation"]}, {"title": "Recovery Nights", "activity": "sleep", "unit": "nights", "factors": ["Fatigue"]}, {"title": "Burn Together", "activity": "burn", "factors": ["Physical Conditioning", "Motivation"]}, {"title": "Workout Minutes", "activity": "workouts", "unit": "minutes", "factors": ["Physical Conditioning", "Fatigue", "Stress", "Time Pressure"], "includes": ["Team sports", "Strength training", "Other recorded exercise"]}], "connected": true, "combinedEnvironment": true};
+const contributionFactors=[
+ {"key":"recognition","title":"Recognition given","factors":["Motivation","Personal Resilience"]},
+ {"key":"innovation","title":"Innovation","factors":["Environment","Tooling & Equipment","Motivation"]},
+ {"key":"safety","title":"Flight Safety","factors":["Time Pressure","Cognitive Workload","Environment"]}
+]
+;
+// The catalogue supplies draft wording only. Staff still review and save through the normal editor.
+const factorIdeas=new Map([
+ ['Cognitive Workload',['Learn & Share','Learn a new skill or share a skill with others. Either counts.','shares']],
+ ['Environment',['Better workspace','Identify and address a distraction or improve your shared work area. Log one improvement per day.','improvements']],
+ ['Stress',['Reset together','Take a deliberate pause to reset or check in with a teammate. Log one pause per day, without personal details.','pauses']],
+ ['Time Pressure',['Plan ahead','Agree priorities and identify a time constraint before starting work. Log one planning session per day.','plans']],
+ ['Tooling & Equipment',['Ready to work','Review the tools needed for a task with a colleague. Log one preparation check per day.','checks']],
+ ['Motivation',['Learn & Share','Learn a new skill or share a skill with others. Either counts.','shares']],
+ ['Personal Resilience',['Learn and adapt','Reflect on one thing to repeat or change next time. Count one reflection per day.','reflections']],
+ ['Physical Conditioning',['Move together','Take a movement break that works for you. Count one break per day.','breaks']],
+ ['Fatigue',['Plan a break','Plan a rest break into the working day. Count one plan per day.','plans']]
+]);
+function factorCoverage(data){
+ if(!data.factors?.length||!data.term)return '';
+ const ids=new Set(data.goals.filter(c=>c.active&&c.end>=data.day&&c.start<=data.term.end).flatMap(c=>[c.psf,...(c.extras||[])]));
+ const visible=data.factors.filter(visibleFactor);
+ const gaps=visible.filter(f=>!ids.has(f.id));
+ const ready=data.term.end>=data.day&&data.members>0;
+ return `<details class="my-box factor-coverage"><summary>Factor coverage · ${visible.length-gaps.length}/${visible.length}</summary>
+ ${gaps.length?'<small>Gaps in active and upcoming challenges</small>':'<p>All factors covered ✓</p>'}
+ ${gaps.map(f=>{
+  const idea=factorIdeas.get(f.name);
+  return `<div class="my-row"><span>${esc(factorCaption(f.name))}${idea?'<small>'+esc(idea[0])+'</small>':''}</span>
+  ${ready&&idea?`<button type="button" class="btn ghost" data-lead="factor-${data.factors.indexOf(f)}">Draft</button>`:''}</div>`;
+ }).join('')}</details>`;
+}
+function factorDraft(data,i){
+ const f=data.factors[i],idea=factorIdeas.get(f?.name);
+ if(!idea||!data.term||data.day>data.term.end||!data.members)return null;
+ const [title,description,unit]=idea;
+ const start=data.day>data.term.start?data.day:data.term.start;
+ // At the existing 10% personal cap a one-day draft should still be achievable.
+ const days=goalDays(start,data.term.end);
+ return {title,description,unit,psf:f.id,extras:unit==='shares'?data.factors.filter(x=>x.id!==f.id&&['Motivation','Cognitive Workload'].includes(x.name)).map(x=>x.id):[],measure:'manual',start,end:data.term.end,
+  target:Math.min(10*days,data.members*Math.ceil(days/7))};
+}
+
+// Keep the portal's historic name for joins and saved goals.
+function factorLabel(name){return name==='Tooling & Equipment'?'Equipment':name}
+// Keep stored names stable for challenge matching and private weekly plans.
+function visibleFactor(f){return f.name!=='Personal Resilience'}
+const factorCaptions={
+ 'Physical Conditioning':['Physical','readiness'],
+ Motivation:['Increasing','resolve','(motivation)'],
+ Stress:['Coping with','stress'],
+ Fatigue:['Resilience','to fatigue'],
+ 'Environment & Equipment':['Improving','environment','& equipment'],
+ Environment:['Improving the','environment'],
+ Equipment:['Improving','equipment'],
+ 'Time Pressure':['Coping with','time pressure'],
+ 'Cognitive Workload':['Managing','cognitive','workload']
+};
+function factorLines(name){return factorCaptions[factorLabel(name)]||[factorLabel(name)]}
+function factorCaption(name){return factorLines(name).join(' ')}
+function factorActions(name){
+ switch(factorLabel(name)){
+  case 'Environment & Equipment':case 'Equipment':case 'Environment':return ['innovation','safety'];
+  case 'Motivation':return ['recognition'];
+  default:return [];
+ }
+}
+function factorActivity(name,c){
+ const learn=c.unit==='shares'||/^learn (?:&|and) share$/i.test(c.title);
+ const move=['minutes','kg','steps','km','strength','strength days','strength minutes','sessions'].includes(c.unit)||['strength','run','cycle','swim','row','steps'].includes(c.activity);
+ const mindful=c.unit==='pauses'||c.activity==='pauses';
+ switch(factorLabel(name)){
+  case 'Environment & Equipment':case 'Equipment':case 'Environment':return false;
+  case 'Motivation':return learn;
+  case 'Cognitive Workload':return learn||mindful;
+  case 'Physical Conditioning':return move;
+  default:return move||mindful;
+ }
+}
+// The review bundle chooses the new layout. Historical dashboards retain nine factors.
+const connectedGoals=typeof reviewCatalogue!=='undefined'&&reviewCatalogue.connected===true;
+const combinedWorkplace=typeof reviewCatalogue!=='undefined'&&reviewCatalogue.combinedEnvironment===true;
+const spokeLabels=[
+ ['Physical','Conditioning'],['Motivation'],['Stress'],['Fatigue'],
+ ...(combinedWorkplace?[['Environment','& Equipment'],['Time','Pressure']]:[['Environment'],['Time','Pressure'],['Equipment']]),['Cognitive','Workload']
+];
+function factorScores(goals,counts){
+ return spokeLabels.map(lines=>{
+  const name=lines.join(' ');
+  const links=(connectedGoals?goals.map(connectedMeasure):goals).filter(c=>c.factors?.some(f=>factorLabel(f)===name)&&c.target>0).map(c=>{
+   const target=c.personal>0?c.personal:c.target/10;
+   const ratio=Math.max(0,Math.min(1,(Number(c.mine)||0)/target));
+   return {...c,ratio,personal:target};
+  }).sort((a,b)=>a.ratio-b.ratio);
+  const extra=counts?.basis>0?(connectedGoals?contributionFactors.map(c=>connectedMeasure(c)):combinedWorkplace?reviewCatalogue.contributions:counts.simplified===true?[{"key": "recognition", "title": "Recognition", "factors": ["Motivation"]}, {"key": "innovation", "title": "Innovation", "factors": ["Environment", "Equipment"]}, {"key": "safety", "title": "Flight Safety", "factors": ["Environment", "Equipment"]}]:contributionFactors).filter(x=>x.factors.some(f=>factorLabel(f)===name)&&counts[x.key]>0).map(x=>({title:x.title,count:counts[x.key]})):[];
+  const bonus=extra.length?extra.reduce((n,x)=>n+x.count,0)/counts.basis:0;
+  const base=links.length?links.reduce((n,c)=>n+c.ratio,0)/links.length:null;
+  return {name,lines,links,extra,value:base===null?(counts?.simplified===true&&['Environment','Equipment','Environment & Equipment'].includes(name)&&counts.basis>0?Math.min(1,bonus):null):Math.min(1,base+bonus)};
+ });
+}
+const spokePct=v=>v===null?'—':v===1?'100%':Math.min(99,Math.round(v*100))+'%';
+const mapModes=['My PSF','My goal','My team',...(combinedWorkplace?['Team goal']:[])];
+function chartSpokes(goals,counts,mode,day){
+ const spokes=factorScores(goals,counts);
+ if(!mode)return spokes;
+ return spokes.map(s=>{
+  const active=s.links.filter(c=>(!c.start||c.start<=day)&&(!c.end||c.end>=day));
+  if(mode===1){
+   const candidates=active.filter(c=>Number.isFinite(c.mine)&&c.mine>=0);
+   const nearest=candidates.filter(c=>c.ratio<1).at(-1)||candidates[0];
+   return {...s,extra:[],links:nearest?[nearest]:[],value:nearest?.ratio??null};
+  }
+  const links=active.filter(c=>Number.isFinite(c.actual)&&c.actual>=0).map(c=>({...c,ratio:Math.min(1,c.actual/c.target)})).sort((a,b)=>a.ratio-b.ratio);
+  return {...s,extra:[],links,value:links.length?links.reduce((n,c)=>n+c.ratio,0)/links.length:null};
+ });
+}
+
+function factorCoaching(name,available,routes){
+ const has=(...keys)=>available.some(c=>keys.includes(c.activity)||keys.includes(c.unit));
+ if(routes.includes('innovation'))return 'Look for something that slows you down or makes a task harder. Suggest a change to your workspace or kit, or log a safety issue if you spot a hazard.';
+ if(name==='Cognitive Workload'&&has('shares')){
+  const skills='Learn a new skill to make a demanding task easier, or teach a teammate how to do it so you can share the workload.';
+  return skills+(has('pauses')?' Between tasks, try three minutes of mindful breathing or meditation.':'');
+ }
+ const ideas=[];
+ if(routes.includes('recognition'))ideas.push('tell a teammate how they helped');
+ if(has('shares'))ideas.push('learn a skill or share a useful technique with the team');
+ if(has('sleep','nights'))ideas.push('set aside time for sleep tonight');
+ if(has('pauses'))ideas.push('try three minutes of mindful breathing or meditation');
+ const moves=[];
+ if(has('steps'))moves.push('a walk');
+ if(has('run','cycle','row','swim','km'))moves.push('cardio');
+ if(has('strength','kg','strength days','strength minutes'))moves.push('strength training');
+ if(has('workouts','minutes','sessions'))moves.push('a workout','team sport');
+ const list=items=>items.length<2?items[0]:items.slice(0,-1).join(', ')+' or '+items.at(-1);
+ const burn=has('burn','energy_points','burn points','active kcal');
+ if(!ideas.length&&!moves.length&&!burn)return '';
+ const lead={
+  'Physical Conditioning':'What would you enjoy doing today?',
+  Motivation:'Set yourself a small goal you can finish today.',
+  Stress:'Give yourself a break between demanding tasks.',
+  Fatigue:'Match your plans to your energy today.',
+  'Time Pressure':'Plan a break before your day fills up.',
+  'Cognitive Workload':'Pause before switching tasks.'
+ }[name]||'Pick one option that fits your day.';
+ const options=list(ideas);
+ const lines=[lead];
+ if(options)lines.push(options[0].toUpperCase()+options.slice(1)+'.');
+ if(moves.length)lines.push((name==='Fatigue'?'If rested, try ':options?'Prefer to move? Try ':'Try ')+list(moves)+'.');
+ if(burn)lines.push(moves.length?'Recorded calorie burn counts too.':'You can also log your calorie burn.');
+ return lines.join(' ');
+}
+
+function drawFactorPlot(spokes,selected){
+ const xy=(i,k)=>[180+73*k*Math.sin(i*Math.PI*2/spokes.length),173-73*k*Math.cos(i*Math.PI*2/spokes.length)].map(x=>+x.toFixed(2));
+ const poly=k=>spokes.map((s,i)=>xy(i,k??s.value??0).join(',')).join(' ');
+ const locations=spokes.map((_,i)=>{
+  const angle=i*Math.PI*2/spokes.length;
+  // Keep 92 × 64 labels inside the viewBox and clear of the progress dots at 100%.
+  return [180+Math.max(-128,Math.min(128,146*Math.sin(angle))),166-134*Math.cos(angle)];
+ });
+ return `<svg viewBox="0 0 360 346" aria-label="Choose a performance factor" role="group">
+ ${[1,.75,.5,.25].map(k=>`<polygon class="spoke-ring" points="${poly(k)}"/>`).join('')}
+ ${spokes.map((s,i)=>{const [x,y]=xy(i,1);return `<line x1="180" y1="173" x2="${x}" y2="${y}" class="${s.value===null?'unassigned':''}"/>`}).join('')}
+ <polygon class="spoke-fill" points="${poly()}"/>
+ ${spokes.map((s,i)=>{
+  const lines=factorLines(s.name),[x,y]=locations[i],[tx,ty]=xy(i,1),[vx,vy]=xy(i,s.value??0);
+  return `<g class="spoke" data-spoke="${i}" role="button" tabindex="0" aria-pressed="${i===selected}" aria-label="${esc(factorCaption(s.name))} · ${s.value===null?'No data':spokePct(s.value)}">
+   <path d="M180 173 L${tx} ${ty}" stroke="transparent" stroke-width="16"/>
+   <path class="spoke-highlight" d="M180 173 L${tx} ${ty}" pointer-events="none"/>
+   <circle class="spoke-tip" cx="${tx}" cy="${ty}" r="3" fill="${s.value===null?'#7d91a2':'#f5d899'}"/>
+   ${s.value>0?`<line x1="180" y1="173" x2="${vx}" y2="${vy}" class="spoke-bar"/><circle cx="${vx}" cy="${vy}" r="4.3" fill="#8df3d4" stroke="#102e40" />`:''}
+   <rect x="${x-46}" y="${y-25}" width="92" height="64" rx="12"/>
+   <text style="font-size:11.5px" x="${x}" y="${y-6*(lines.length-1)}">${lines.map((l,n)=>`<tspan x="${x}" dy="${n?13:0}">${esc(l)}</tspan>`).join('')}
+   <tspan class="spoke-rate" x="${x}" dy="16">${spokePct(s.value)}</tspan></text></g>`;
+ }).join('')}</svg>`;
+}
+
+// Match by stable activity when present. Older dashboards only send title and unit.
+function connectedMeasure(c){
+ const activity=c.activity==='energy_points'?'burn':c.activity;
+ const template=reviewCatalogue.activities.find(a=>a.activity===activity)||
+  reviewCatalogue.activities.find(a=>a.title.toLowerCase()===c.title?.trim().toLowerCase());
+ const factors=(c.factors||[]).map(f=>['Tooling & Equipment','Equipment','Environment'].includes(f)?'Environment & Equipment':f);
+ if(!template)return {...c,factors:[...new Set(factors)]};
+ return {...c,activity:c.unit==='burn points'?'energy_points':template.activity,factors:template.factors};
+}
+
+function goalSpokes(measures){
+ return spokeLabels.flatMap(lines=>{
+  const name=lines.join(' ');
+  const links=measures.filter(c=>c.factors.includes(name)).map(c=>({...c,
+   ratio:Number.isFinite(c.amount)&&c.amount>=0&&c.target>0?Math.min(1,c.amount/c.target):null}));
+  if(!links.length)return [];
+  const value=links.some(c=>c.ratio===null)?null:links.reduce((v,c)=>v+c.ratio,0)/links.length;
+  return [{name,lines,links,value}];
+ });
+}
+
+const measureSubtitles={
+ steps:'Number of steps',run:'Kilometres run',cycle:'Kilometres cycled',row:'Kilometres rowed',
+ strength:'Total kg lifted across all reps',pauses:'Mindful pauses completed',
+ shares:'Skills learned or shared',sleep:'Nights meeting the sleep target',
+ burn:'Active calories burned',energy_points:'Total calories burned, including rest',
+ workouts:'Minutes of exercise, including team sports',
+ recognition:'Recognition given',innovation:'Improvements suggested'
+};
+
+// One server-authorised window for member Home, Log and the signed-in leader panel.
+function goalMeasure(metric){
+ if(metric==='reviews')return goalMeasure('shares');
+ const match=reviewCatalogue.activities.find(a=>a.activity===(metric==='energy_points'?'burn':metric));
+ if(match)return {...match,subtitle:measureSubtitles[metric]};
+ const [title,subtitle,factor]=({
+  plans:['Plan ahead','Planning sessions','Time Pressure'],
+  improvements:['Better workspace','Workspace improvements','Environment & Equipment'],
+  checks:['Ready to work','Equipment checks','Environment & Equipment']
+ })[metric]||[metric,'',null];
+ return {title,subtitle,factors:factor?[factor]:[]};
+}
+
+function submissionUI(body,model,run,home,message){
+ const {items,options,staff,admin,eligible,start,end}=model;
+ const team=staff||home?.team===true,budget=team?100:10;
+ const rows=items.filter(x=>!home||x.personal!==team);
+ const item=rows.find(x=>x.personal!==team&&x.state!=='returned');
+ const draft=model.draft||rows.find(x=>x.personal!==team&&x.state==='returned');
+ const editable=(!team||staff)&&!item&&eligible<=end;
+ const date=s=>new Date(s+'T12:00:00Z').toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'});
+ const range=date(start)+' – '+date(end);
+ const unit=m=>m==='reviews'?'activities':options.find(o=>o.metric===m)?.unit||'';
+ const title=m=>esc(goalMeasure(m).title);
+ if(home)home.box.querySelector('header small').textContent=range;
+ function chart(name,parts){
+  if(!home)return;
+  const {box}=home,plot=box.querySelector('.factor-plot');
+  const spokes=goalSpokes(parts.map(m=>({...goalMeasure(m.metric),target:1,amount:m.progress})));
+  if(!spokes.length)return;
+  box.querySelector('header b').textContent=spokes.filter(s=>s.value===1).length+'/'+spokes.length;
+  box.querySelector('.spoke-key').textContent=name;
+  plot.innerHTML=spokes.length>2?drawFactorPlot(spokes,0):spokes.map((s,i)=>`<button type="button" class="goal-meter" data-spoke="${i}">${esc(factorCaption(s.name))} · ${spokePct(s.value)}</button>`).join('');
+  function select(i){
+   const s=spokes[i];
+   for(const b of plot.querySelectorAll('[data-spoke]'))b.setAttribute('aria-pressed',String(+b.dataset.spoke===i));
+   body.querySelector('[data-selected-factor]').textContent=factorCaption(s.name)+' · '+s.links.map(c=>c.title).join(' · ');
+  }
+  for(const b of plot.querySelectorAll('[data-spoke]')){
+   b.onclick=()=>select(+b.dataset.spoke);
+   b.onkeydown=e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();b.onclick()}};
+  }
+  select(0);
+ }
+ const partLine=(m,x)=>`<div>${title(m.metric)} · ${fmt(m.weekly??m.target)} ${esc(unit(m.metric))} / week
+ ${m.progress==null?'':' · '+spokePct(m.progress)}
+ ${x.state==='pending'&&admin?'<small>Suggested '+fmt(m.suggested)+' · '+Math.round(m.target/m.suggested*100)+'%</small>':''}
+ ${burnHelp(unit(m.metric),m.target,x.personal&&!staff)}${headspaceLinks(m)}</div>`;
+ body.innerHTML=`${home?'':'<small>'+range+'</small>'}<div data-selected-factor></div>
+ <p role="status" data-extra-message>${esc(message)}</p>
+ ${rows.map(x=>`<section class="extra-item"><b>${esc(x.title)}</b><small>${x.personal?esc(x.name||'Personal'):'Team'} · ${esc(x.state)}</small>
+ ${x.measures.map(m=>partLine(m,x)).join('')}
+ <small>${x.personal?10:100} pts / week · Equal shares</small>
+ ${x.state==='approved'?'<small>Starts '+date(x.starts)+(x.points==null?'':' · '+fmt(x.week)+' pts this week · '+fmt(x.points)+' total')+'</small>':''}
+ ${admin&&x.state==='pending'?(x.canReview?`<div class="daily-tabs"><button type="button" class="btn primary" data-review="approve" data-id="${esc(x.id)}">Approve</button><button type="button" class="btn ghost" data-review="return" data-id="${esc(x.id)}">Return</button></div>`:'<small>Independent admin required</small>'):''}</section>`).join('')}
+ ${!rows.length&&team&&!staff?'<p>No approved team goal yet.</p>':''}
+ ${editable?`<div class="goal-editor">
+ <label>Goal name<input data-goal-title maxlength="60" value="${esc(draft?.title||'')}" placeholder="Short title · No private details"></label>
+ <b>Choose measures</b>
+ ${options.map((o,i)=>{
+  const saved=draft?.measures.find(m=>m.metric===o.metric);
+  return `<div class="goal-option"><label><input data-measure="${i}" type="checkbox" ${saved?'checked':''}><span>${title(o.metric)}<small class="measure-subtitle">${esc(goalMeasure(o.metric).subtitle)}</small></span></label>
+  <label class="goal-amount" hidden><input type="number" aria-label="${title(o.metric)} weekly target" required inputmode="decimal" min="${o.minimum}" max="${o.maximum}" step="${o.increment}" value="${saved?.target??o.suggested}">${esc(unit(o.metric))} / week</label>
+  <small data-range hidden>Suggested ${fmt(o.suggested)} · Range ${fmt(o.minimum)}–${fmt(o.maximum)}</small><small data-equivalent></small>${headspaceLinks(o)}</div>`;
+ }).join('')}
+ <div data-goal-links></div>
+ <small>${budget} pts / week split equally · Earliest start ${date(eligible)}</small>
+ <small>${team?'One shared team bonus.':'Admins see your name, goal and targets when submitted.'}</small>
+ <button type="button" class="btn ghost" data-save>Save draft</button>
+ <button type="button" class="btn primary" data-submit>Submit for approval</button>
+ </div>`:!item&&(!team||staff)?'<p>Submissions closed for this term.</p>':''}
+ <button type="button" class="btn ghost" data-extra-refresh>Refresh</button>`;
+ body.querySelector('[data-extra-refresh]').onclick=()=>run('list');
+ for(const b of body.querySelectorAll('[data-review]'))b.onclick=()=>run(b.dataset.review,{id:b.dataset.id});
+ if(item)chart(item.title,item.measures);
+ if(!editable)return;
+ const editor=body.querySelector('.goal-editor');
+ function collect(){
+  const measures={},title=editor.querySelector('[data-goal-title]').value.trim();
+  let valid=true;
+  for(const input of editor.querySelectorAll('[data-measure]')){
+   const o=options[+input.dataset.measure],row=input.closest('.goal-option'),n=row.querySelector('input[type=number]');
+   row.querySelector('.goal-amount').hidden=row.querySelector('[data-range]').hidden=!input.checked;
+   row.querySelector('[data-equivalent]').textContent='';
+   if(!input.checked)continue;
+   if(!n.validity.valid){valid=false;continue}
+   measures[o.metric]=n.valueAsNumber;
+   const weeks=Math.ceil(goalDays(eligible,end)/7);
+   row.querySelector('[data-equivalent]').textContent=fmt(Math.round(n.valueAsNumber*weeks*100)/100)+' '+unit(o.metric)+' this term'+(o.unit==='burn points'?' · '+burnHintText(n.valueAsNumber,!staff):'');
+  }
+  const keys=Object.keys(measures);
+  const factors=[...new Set(keys.flatMap(m=>goalMeasure(m).factors))];
+  editor.querySelector('[data-goal-links]').textContent=!valid?'Check weekly target ranges':!keys.length?'Choose at least one measure':title.length<3?'Use at least 3 characters for the goal name':factors.map(factorCaption).join(' · ');
+  const ok=valid&&keys.length>0&&title.length>=3;
+  for(const b of editor.querySelectorAll('button'))b.disabled=!ok;
+  return ok?{title,measures}:null;
+ }
+ editor.oninput=collect;collect();
+ for(const [attr,op] of [['save','save'],['submit','propose']])editor.querySelector('[data-'+attr+']').onclick=()=>{
+  const payload=collect();if(payload)run(op,payload);
+ };
+ if(draft&&model.draft)chart(draft.title,draft.measures);
+}
+
+// Count UK calendar days, not elapsed local hours across clock changes.
+function goalDays(a,b){return 1+(Date.parse(b)-Date.parse(a))/86400000}
+function leaderFactors(data,live){
+ const factors=(data.factors||[]).filter(visibleFactor).map(f=>{
+  const linked=live.filter(g=>g.psf===f.id||g.extras?.includes(f.id));
+  if(!linked.length)return null;
+  const ratio=linked.reduce((sum,g)=>sum+Math.min(1,Math.max(0,g.actual/g.target)),0)/linked.length;
+  const next=linked.filter(g=>g.actual<g.target).sort((a,b)=>a.actual/a.target-b.actual/b.target)[0];
+  return {id:f.id,count:linked.length,name:f.name,ratio,next};
+ }).filter(Boolean).sort((a,b)=>a.ratio-b.ratio);
+ if(!factors.length)return '';
+ // Rank by progress against the elapsed part of each challenge. Keep future and uncovered factors out.
+ const pace=f=>live.filter(g=>g.psf===f.id||g.extras?.includes(f.id))
+  .reduce((n,g)=>n+(goalDays(g.start,data.day)-1)/goalDays(g.start,g.end),0)/f.count;
+ for(const f of factors)f.gap=pace(f)-f.ratio;
+ const focus=factors.slice().sort((a,b)=>b.gap-a.gap||a.ratio-b.ratio).find(f=>f.next)||factors[0];
+ const behind=factors.filter(f=>f.gap>1e-6);
+ const links=g=>factors.filter(f=>f.ratio<1&&(g.psf===f.id||g.extras?.includes(f.id)));
+ const pick=live.filter(g=>g.actual<g.target&&(g.psf===focus.id||g.extras?.includes(focus.id)))
+  .sort((a,b)=>links(b).filter(f=>behind.includes(f)).length-links(a).filter(f=>behind.includes(f)).length||
+   links(b).length-links(a).length||a.actual/a.target-b.actual/b.target)[0];
+ const row=f=>`<div class="lead-line"><b>${esc(factorCaption(f.name))}</b><span>${f.ratio===1?100:Math.min(99,Math.round(f.ratio*100))}%${f.gap>1e-6?' · Behind':''}</span></div>`;
+ const other=pick?links(pick).filter(f=>f!==focus).map(f=>esc(factorCaption(f.name))):[];
+ const next=pick?Math.min(100,(Math.floor(pick.actual*4/pick.target)+1)*25):0;
+ const scale=pick?.unit==='km'?100:1;
+ const need=pick?Math.ceil((pick.target*next/100-pick.actual)*scale-1e-8)/scale:0;
+ return `<section class="my-box factor-pulse"><div class="my-tag">Team factors · ${behind.length} behind pace</div>
+ ${row(focus)}${pick?`<a class="pulse-link" href="#lead-goal-${data.goals.indexOf(pick)}">Focus · ${esc(pick.title)}</a>${headspaceLinks(pick)}
+ <b>${fmt(need)} ${esc(pick.unit)} to ${next}%</b>
+ ${other.length?'<small>Also helps '+other.join(' · ')+'</small>':''}`:'All linked targets met'}
+ ${factors.length>1?'<details><summary>All linked factors · '+factors.length+'</summary>'+factors.map(row).join('')+'</details>':''}</section>`;
+}
+function leadPace(data){
+ const live=data.goals.filter(g=>g.active&&g.start<=data.day&&g.end>=data.day&&g.target>0);
+ const rows=live.map(g=>{
+  const left=goalDays(data.day,g.end),duration=goalDays(g.start,g.end);
+  const gap=(duration-left)/duration-g.actual/g.target;
+  const need=Math.max(0,(g.target-g.actual)/left);
+  return {g,left,gap,need};
+ });
+ const behind=rows.filter(r=>r.gap>0.000001).sort((a,b)=>a.left-b.left||b.gap-a.gap);
+ const week=data.weeks[0],previous=data.weeks.slice(1);
+ const baseline=previous.length?Math.round(previous.reduce((sum,w)=>sum+Number(w.contributors),0)/previous.length):null;
+ const prompt=behind.length?'Invite the team to join '+behind[0].g.title:!week.recognition?'Recognise a teammate’s contribution':rows.some(r=>r.need)?'Celebrate the next milestone':rows.length?'Celebrate your team’s finish':'Plan the next challenge';
+ return `<section class="my-box lead-pulse"><div class="my-tag">Team pulse · This week</div>
+ <h2>${data.members?Math.round(100*week.contributors/data.members)+'% participating':'No active members'}</h2>
+ <progress max="${Math.max(1,data.members)}" value="${week.contributors}"></progress>
+ <small>${week.contributors} active so far${baseline!==null?' · '+baseline+' weekly average over '+previous.length+' prior weeks':''}</small>
+ <h3>${esc(prompt)}</h3>
+ <div class="lead-line"><b>${behind.length} behind pace</b><span>${rows.filter(r=>!r.need).length} of ${live.length} complete</span></div>
+ ${behind.map(({g,left,need})=>`<a class="pulse-link" href="#lead-goal-${data.goals.indexOf(g)}"><b>${esc(g.title)}</b><span>${Math.ceil(need*(['run','cycle','row','swim'].includes(g.measure)?100:1))/(['run','cycle','row','swim'].includes(g.measure)?100:1)} ${esc(g.unit)}/day · ${left}d left</span></a>${headspaceLinks(g)}`).join('')}</section>${leaderFactors(data,live)}`;
+}
+function leadEstimate(data,c){
+ const days=goalDays(c.start,c.end),binary=['food','sleep'].includes(c.measure);
+ if(!(days>0&&data.members>0)||c.measure==='manual'||(binary&&!(+c.min>0)))return null;
+ const rates=[...(data.history||[]),...data.goals].filter(g=>g.active&&(!c.id||g.id!==c.id)&&g.measure===c.measure&&g.actual>0&&g.start<data.day&&
+  (!binary||(+g.min===+c.min&&(+g.max||0)===(+c.max||0)))).map(g=>{
+   const elapsed=goalDays(g.start,g.end<data.day?g.end:data.day);
+   return elapsed>=3?g.actual/(elapsed*(g.members||data.members)):0;
+  }).filter(v=>v>0).sort((a,b)=>a-b);
+ if(!rates.length)return null;
+ const mid=rates.length>>1,rate=(rates[mid]+rates[(rates.length-1)>>1])/2;
+ const capacity=days*data.members,raw=rate*capacity;
+ const step=raw>=10000?1000:raw>=1000?100:raw>=100?10:raw<10&&['run','cycle','row','swim'].includes(c.measure)?.1:1;
+ const value=Math.min(binary?capacity:1e9,Math.max(step,Number((Math.round(raw/step)*step).toFixed(2))));
+ return {value,days,samples:rates.length};
+}
+
+// Session-only. Re-read saved values from the server. Never queue a staff change.
+function mountTargets(host,initial,request,signOut){
+ let model,team=initial,closed=false,busy=false,personal=false;
+ host.dispose=()=>{closed=true;model=null};
+ const date=d=>new Date(d+'T12:00Z').toLocaleDateString('en-GB',{day:'numeric',month:'short',timeZone:'UTC'});
+ const btn=(k,text,primary=false)=>`<button type="button" class="btn ${primary?'primary':'ghost'}" data-plan="${k}">${text}</button>`;
+ const unit=g=>g.metric==='reviews'?'activities':g.metric==='energy_points'?'Burn points':g.unit;
+ const weekly=(base,n,step)=>Math.max(1,Math.round(base*n/(30*step)))*step;
+ const back=()=>{list();host.scrollIntoView({block:'start'})};
+ const action=(name,fn)=>{const b=host.querySelector('[data-plan="'+name+'"]');if(b)b.onclick=fn};
+ function list(message=''){
+  const teamRow=model.teams.find(t=>t.id===team);
+  host.innerHTML=`<div class="my-box"><div class="my-tag">${date(model.start)} – ${date(model.end)} 2027 · ${model.edit?'Scheduled':'View only'}</div>
+  ${model.teams.length>1?`<select aria-label="Planner team" id="plan-team">${model.teams.map(t=>`<option value="${esc(t.id)}" ${team===t.id?'selected':''}>${esc(t.name)}</option>`).join('')}</select>`:`<h2>${esc(teamRow.name)}</h2>`}
+  <div class="notice-head"><b>${teamRow.members} members</b>${btn('reload','Refresh')}</div>
+  <div class="my-range">${['Team','Personal'].map((v,i)=>`<button aria-pressed="${!!i===personal}" data-plan="scope${i}">${v}</button>`).join('')}</div>
+  <div role="status">${esc(message)}</div>
+  ${model.edit&&!personal?'<small>Tap a challenge to edit all eight teams.</small>':''}
+  <div class="tp-grid"><b>Challenge</b><b>Week</b><b>Term</b></div>
+  ${model.goals.map((g,i)=>`<details><summary class="tp-grid"><span><i aria-hidden="true">›</i> ${esc(g.title)}<small>${esc(unit(g))}</small></span><b>${fmt(personal?g.personal:g.weekly)}</b><b>${fmt(personal?g.personal*12:g.term)}</b></summary>${headspaceLinks(g)}
+  <p>${(g.factors||[]).map(esc).join(' · ')}</p>
+  ${g.metric==='energy_points'?'<small>1 point = 240 kcal for women or 300 kcal for men.</small>':''}
+  ${!personal&&model.edit?(g.locked?'<small>Linked team proposal · Locked</small>':btn('edit'+i,'Edit shared target')):''}
+  </details>`).join('')}
+  <small>Week of ${date(model.week)} · Term assumes the current roster.</small></div>`;
+  for(const detail of host.querySelectorAll('details'))detail.ontoggle=()=>{
+   if(!detail.open||!detail.isConnected)return;
+   const bottom=detail.getBoundingClientRect().bottom;
+   if(bottom>window.innerHeight-95)detail.scrollIntoView({block:'center'});
+  };
+  const selector=host.querySelector('#plan-team');
+  if(selector)selector.onchange=()=>{team=selector.value;void load()};
+  action('reload',()=>load());action('scope0',()=>{personal=false;list()});action('scope1',()=>{personal=true;list()});
+  model.goals.forEach((g,i)=>action('edit'+i,()=>edit(g,g.base)));
+ }
+ function edit(g,value){
+  if(!model.edit||g.locked)return;
+  const limit=Math.min(g.daily?210:1e9,Math.floor(1e9*30/(12*Math.max(...model.teams.map(t=>t.members))*g.step))*g.step);
+  host.innerHTML=`<form class="my-box"><h2>${esc(g.title)}</h2>${headspaceLinks(g)}
+  <label>Weekly ${esc(unit(g))} per 30 members<input required id="plan-base" type="number" inputmode="decimal" min="${g.step}" max="${limit}" step="${g.step}" value="${value}"></label>
+  <small>All eight teams · Personal goals unchanged</small>
+  <button type="submit" class="btn primary">Review targets</button>${btn('cancel','Cancel')}</form>`;
+  const input=host.querySelector('input');
+  input.oninput=()=>input.setCustomValidity('');
+  host.querySelector('form').onsubmit=e=>{
+   e.preventDefault();const next=input.valueAsNumber;
+   if(next===g.base){input.setCustomValidity('Enter a different target.');input.reportValidity();return}
+   review(g,next);
+  };
+  action('cancel',back);host.scrollIntoView({block:'start'});
+ }
+ function review(g,next){
+  host.innerHTML=`<section class="my-box"><h2>${esc(g.title)}</h2>${headspaceLinks(g)}<p>${fmt(g.base)} → ${fmt(next)} ${esc(unit(g))} per 30 members each week</p>
+  <div class="tp-grid"><b>Team</b><b>Week</b><b>Term</b></div>
+  ${model.teams.map(t=>{
+   const before=weekly(g.base,t.members,g.step),after=weekly(next,t.members,g.step);
+   return `<div class="tp-grid"><span>${esc(t.name)}<small>${t.members} members</small></span>${[1,12].map(n=>`<b><small>${fmt(before*n)}</small>${fmt(after*n)}</b>`).join('')}</div>`
+  }).join('')}
+  ${btn('save','Save for all 8 teams',true)}${btn('revise','Edit')}${btn('cancel','Cancel')}</section>`;
+  action('save',()=>load({base:next,metric:g.metric,revision:model.revision},g.title));
+  action('revise',()=>edit(g,next));action('cancel',back);host.scrollIntoView({block:'start'});
+ }
+ async function load(change,title){
+  if(closed||busy)return;
+  busy=true;host.setAttribute('aria-busy','true');host.textContent=change?'Saving…':'Loading targets…';
+  try{
+   const result=await request(change?'save':'list',team,change||{});
+   if(closed)return;
+   if(result?.team!==team||result.goals?.length!==11)throw Error('Plan needs review');
+   model=result;
+   list(change?title+' saved for all 8 teams':'');
+   if(change)host.scrollIntoView({block:'start'});
+  }catch(e){
+   if(closed)return;
+   if(e.message==='denied')return signOut();
+   const known=['Refresh targets','Plan unavailable','Plan needs review','Empty team','Invalid target','Team proposal linked','Editing closed','Target unchanged'];
+   const text=known.includes(e.message)?e.message:change?'Save unconfirmed. Refresh before retrying.':'Unable to load targets.';
+   host.innerHTML=`<section class="my-box"><p role="alert">${esc(text)}</p>${btn('reload','Refresh')}</section>`;
+   action('reload',()=>load());
+  }finally{busy=false;host.removeAttribute('aria-busy')}
+ }
+ void load();
+}
+
+// Mobile version of the portal term manager. No draft or archive is persisted.
+const mountMobileTerms=(()=>{
+const esc=value=>String(value??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const fmt=n=>Number(n).toLocaleString('en-GB',{maximumFractionDigits:3});
+const date=d=>new Date(d+'T12:00:00Z').toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'});
+const range=(a,b)=>date(a)+' – '+date(b);
+const nextDay=d=>new Date(Date.parse(d)+86400000).toISOString().slice(0,10);
+const rule=c=>fmt(c.target)+' '+esc(c.unit)+' · '+(c.mobile_metric?esc(c.mobile_metric)+(c.mobile_min?' ('+c.mobile_min+(c.mobile_max?'–'+c.mobile_max:'+')+(c.mobile_metric==='sleep'?' min':' kcal')+')':''):esc(({recognition:'Recognition',innovation:'Innovation',safety:'Flight Safety'})[c.source_type]||'Manual'));
+function grouped(items){
+  const map=new Map();
+  for(const c of items){
+    if(!map.has(c.challenge_group_id))map.set(c.challenge_group_id,[]);
+    map.get(c.challenge_group_id).push(c);
+  }
+  return [...map.values()];
+}
+function groupRows(items){
+  return grouped(items).map((rows,i)=>`
+    <div class="tm-group">
+      <input type="checkbox" data-group="${i}" aria-label="All teams for ${esc(rows[0].title)}">
+      <details><summary><strong>${esc(rows[0].title)}</strong> <span class="tm-meta" data-count></span></summary>${headspaceLinks(rows[0])}
+      ${rows.map(c=>`<label class="tm-item"><input type="checkbox" name="copy" value="${esc(c.id)}"><span>${esc(c.team)} · ${esc(c.title)}<br><span class="tm-meta">${rule(c)}</span></span></label>`).join('')}</details>
+    </div>`).join('');
+}
+function summary(items){
+  return grouped(items).map(rows=>`<details class="tm-group-summary"><summary>${esc(rows[0].title)} · ${rows.length} team copies</summary>${headspaceLinks(rows[0])}
+    ${rows.map(c=>`<div class="tm-meta">${esc(c.team)} · ${esc(c.title)} · ${rule(c)}</div>`).join('')}</details>`).join('')||'<p>No challenges selected. Add new ones after activation.</p>';
+}
+function editor(s){
+  return `<form class="card" data-editor>
+    <h3>Plan the next term</h3>
+    <p>All teams · London dates, inclusive.</p>
+    <div class="field"><label for="tm-name">Term name</label><input id="tm-name" name="name" required maxlength="100" placeholder="e.g. Spring 2027"></div>
+    <div class="tm-dates">
+      <div class="field"><label for="tm-start">First day</label><input type="date" id="tm-start" name="start" min="${nextDay(s.current.end_date)}" required></div>
+      <div class="field"><label for="tm-end">Last day</label><input type="date" id="tm-end" name="end" min="${s.today}" required></div>
+    </div>
+    <h4>Carry challenges forward</h4>
+    <p>Tick a group or expand to pick teams. Copies keep targets and rules for the full term.</p>
+    <div class="tm-actions"><button type="button" class="tm-link" data-all>Select all</button><button type="button" class="tm-link" data-none>Clear selection</button></div>
+    ${groupRows(s.choices)}
+    <div class="tm-actions"><button class="btn primary" type="submit">Review term</button><span class="tm-meta" aria-live="polite" data-total></span></div>
+    </form><section class="card" hidden data-review></section>`;
+}
+function planned(s){
+  const p=s.plan, due=p.starts<=s.today,changed=p.revision!==s.revision;
+  return `<div class="card"><h3>${due?'Activation due':'Scheduled term'}</h3>
+    <strong>${esc(p.label)}</strong><p>${range(p.starts,p.ends)}</p>
+    ${changed||p.ends<s.today?'<p class="tm-note">The selection changed or the dates passed. Cancel this plan and review it again.</p>':
+      summary(s.choices.filter(c=>p.selected.includes(c.id)))}
+    <p>The previous standings will be archived at activation. Changes to the original challenges will pause this plan. Cancel and reschedule to change the dates or selection.</p>
+    <div class="tm-actions">${due&&!changed&&p.ends>=s.today?'<button class="btn primary" data-activate>Activate now</button>':''}
+    <button class="btn ghost" data-cancel>Cancel plan</button></div></div>`;
+}
+function table(headers,rows){
+  return `<div class="table-wrap"><table><thead><tr>${headers.map(h=>`<th>${h}</th>`).join('')}</tr></thead>
+    <tbody>${rows.map(row=>`<tr>${row.map(cell=>`<td>${esc(cell)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+}
+function archiveView(a){
+  const teams=a.teams||[],people=a.people||[];
+  const names=new Map(teams.map(t=>[t.team_id,t.name]));
+  return `<button class="tm-link" data-back>← All terms</button>
+    <div class="tm-head"><div><small>ARCHIVED STANDINGS</small><h2>${esc(a.term.name)}</h2>${range(a.term.start_date,a.term.end_date)}</div>
+      <span class="tm-state">Read only</span></div>
+    <div class="card"><h3>Teams</h3>${table(['Rank','Team','Members','Points'],teams.map(t=>[t.place,t.name,t.profiles,fmt(t.kudos_score)]))}</div>
+    <div class="card"><h3>Individual standings</h3>
+    <div class="field"><label for="tm-filter">Find a member or team</label><input type="search" id="tm-filter"></div>
+    <div data-members>${table(['Rank','Member','Team','Points'],people.map(p=>[p.place,p.name,names.get(p.team_id),fmt(p.kudos_score)]))}</div></div>
+    <div class="card"><h3>Challenges</h3>${summary(a.challenges)}</div>`;
+}
+async function mountTerms(host,rpc,refresh){
+  const find=selector=>host.querySelector(selector);
+  let busy=false;
+  const focus=el=>el?.scrollIntoView({block:'start'});
+  async function perform(action='list',payload={}){
+    if(busy)return;
+    busy=true;
+    host.setAttribute('aria-busy','true');
+    const error=find('.tm-error');
+    if(error)error.textContent='';
+    try{
+      const result=await rpc(action,payload);
+      if(!host.isConnected)return;
+      if(action==='archive'){
+        host.innerHTML=archiveView(result)+'<div role="alert" class="tm-error"></div>';
+        find('[data-back]').onclick=()=>perform();
+        find('#tm-filter').oninput=e=>{
+          const query=e.target.value.toLowerCase().trim();
+          host.querySelectorAll('[data-members] tbody tr').forEach(row=>{
+            row.hidden=![row.cells[1],row.cells[2]].some(cell=>cell.textContent.toLowerCase().includes(query));
+          });
+        };
+        focus(find('[data-back]'));
+      }else if(result.activated){
+        host.innerHTML=`<div class="card" role="status"><h3>${esc(result.current.name)} is active</h3>
+          <p>Standings archived. You can add new challenges now.</p>
+          <button class="btn primary" data-refresh>Manage challenges</button></div>`;
+        find('[data-refresh]').onclick=refresh;
+        focus(find('[data-refresh]'));
+      }else {draw(result);if(action!=='list'||result.plan)window.scrollTo(0,0)}
+    }catch(e){
+      if(!host.isConnected)return;
+      const correctable=action==='plan'&&/^(Use a unique|Check dates)/.test(e.message);
+      if(correctable){
+        find('[data-agree]').checked=false;
+        find('[data-confirm]').disabled=true;
+      }
+      if(!error||(!correctable&&['cancel','activate','plan'].includes(action)))host.innerHTML='<div class="card"><p class="tm-error" role="alert"></p><button class="btn ghost" data-retry>Reload terms</button></div>';
+      if(find('[data-retry]'))find('[data-retry]').onclick=()=>perform();
+      const message=find('.tm-error');
+      message.textContent=/^(Use a unique|Check dates|The term or|A term is|The date changed|The plan has|No matching term|Dates or challenges|Review the plan|Check current standings|Only current challenges|Archive unavailable)/.test(e.message)?e.message:e.message==='denied'?'Workspace administrator access required.':'Could not confirm. Reload to check the term.';
+      focus(message);
+    }finally{busy=false;host.removeAttribute('aria-busy')}
+  }
+  function draw(s){
+    const c=s.current;
+    host.innerHTML=`<div class="tm-head"><div><small>SCORING TERM</small><h2>${esc(c.name)}</h2>${range(c.start_date,c.end_date)}</div>
+      <span class="tm-state">${s.today>c.end_date?'Ended':s.today<c.start_date?'Upcoming':'In progress'}</span></div>
+      <div class="tm-grid"><div>${s.plan?planned(s):editor(s)}<div class="tm-error" role="alert"></div></div>
+      <aside><div class="card"><h3>Archived standings</h3>
+        ${s.archives.map(a=>`<button class="tm-archive" data-history="${esc(a.id)}"><strong>${esc(a.name)} →</strong><span class="tm-meta">${range(a.start_date,a.end_date)}</span></button>`).join('')||'<p>The first archive will appear when the next term starts.</p>'}
+        </div></aside></div>`;
+    host.querySelectorAll('[data-history]').forEach(b=>b.onclick=()=>perform('archive',{id:b.dataset.history}));
+    if(s.plan){
+      function confirmPlan(action){
+        if(busy)return;
+        host.innerHTML='<section class="card"><h3>'+esc(s.plan.label)+'</h3><p>'+(action==='cancel'?'Remove the scheduled term? Current scores stay unchanged.':'Archive current standings and start this term for all teams? This cannot be undone.')+'</p><button class="btn ghost" data-back>Back</button><button class="btn primary" data-confirm>'+(action==='cancel'?'Confirm cancellation':'Archive and start term')+'</button></section>';
+        find('[data-back]').onclick=()=>{if(!busy)draw(s)};
+        find('[data-confirm]').onclick=()=>perform(action,{id:s.plan.id});
+        window.scrollTo(0,0);
+      }
+      find('[data-cancel]').onclick=()=>{confirmPlan('cancel')};
+      if(find('[data-activate]'))find('[data-activate]').onclick=()=>{confirmPlan('activate')};
+      return;
+    }
+    const form=find('[data-editor]'),review=find('[data-review]');
+    const boxes=()=>[...form.querySelectorAll('[name=copy]')];
+    function update(){
+      for(const group of form.querySelectorAll('.tm-group')){
+        const b=group.querySelector('[data-group]'),n=group.querySelectorAll('[name=copy]:checked').length,total=group.querySelectorAll('[name=copy]').length;
+        b.indeterminate=n>0&&n<total;b.checked=n===total;
+        group.querySelector('[data-count]').textContent=n+' of '+total+' selected';
+      }
+      find('[data-total]').textContent=boxes().filter(b=>b.checked).length+' team copies selected';
+      find('#tm-end').min=[s.today,find('#tm-start').value].sort().pop();
+    }
+    form.onchange=e=>{
+      if(e.target.matches('[data-group]'))e.target.closest('.tm-group').querySelectorAll('[name=copy]').forEach(b=>b.checked=e.target.checked);
+      update();
+    };
+    for(const option of ['all','none'])find('[data-'+option+']').onclick=()=>{boxes().forEach(b=>b.checked=option==='all');update()};
+    update();
+    form.onsubmit=e=>{
+      e.preventDefault();
+      const fd=new FormData(form),name=fd.get('name').trim(),start=fd.get('start'),end=fd.get('end'),selected=fd.getAll('copy');
+      if(!name){find('#tm-name').focus();return}
+      const now=start<=s.today,items=s.choices.filter(c=>selected.includes(c.id));
+      form.hidden=true;review.hidden=false;
+      review.innerHTML=`<h3>Review ${esc(name)}</h3><p>${range(start,end)}</p>
+        <p class="tm-note">${now?'Confirmation immediately archives':'On the first day, KUDOS will archive'} <strong>${esc(c.name)}</strong> and retire all its challenges. This cannot be undone after activation.</p>
+        <p>All teams · Old progress stays in history. Dated recognition, safety and innovation entries in the new term count automatically.</p>
+        <h4>${selected.length} team copies · ${new Set(items.map(c=>c.team_id)).size} teams</h4>
+        ${summary(items)}
+        <label class="tm-item"><input type="checkbox" data-agree>I’ve checked the dates and challenges for all teams.</label>
+        <div class="tm-actions"><button class="btn ghost" data-edit>Back to edit</button>
+        <button class="btn primary" data-confirm disabled>${now?'Archive and start term':'Schedule term'}</button></div>`;
+      focus(review.querySelector('h3'));
+      find('[data-edit]').onclick=()=>{if(!busy){review.hidden=true;form.hidden=false;find('.tm-error').textContent='';focus(form.querySelector('h3'))}};
+      find('[data-agree]').onchange=e=>find('[data-confirm]').disabled=!e.target.checked;
+      find('[data-confirm]').onclick=()=>find('[data-agree]').checked&&perform('plan',{name,start,end,selected,reviewed_on:s.today,revision:s.revision,previous:c.id});
+    };
+  }
+  await perform();
+}
+
+return mountTerms;
+})();
+
+function challengeLibrary(host,teams,data,request,edit,label,date){
+ const btn=(k,t)=>`<button type="button" class="btn ghost" data-tpl="${k}">${esc(t)}</button>`;
+ const term=data.term,open=term&&term.end>=data.day;
+ const units={steps:'steps',burn:'kcal',sleep:'nights',food:'days',run:'km',cycle:'km',row:'km',swim:'km'};
+ const summary=c=>`<h3>${esc(c.title)}</h3><p>${esc(c.description)}</p><b>${esc(label(c.measure))} · ${esc(fmt(c.target))} ${esc(c.unit||units[c.measure]||'entries')}</b>
+ <p>${[c.psf,...(c.extras||[])].map(id=>esc(data.factors.find(x=>x.id===id)?.name||'Factor unavailable')).join(' · ')}${c.min?' · '+Number(c.min)+(c.max?'–'+Number(c.max):'+')+(c.measure==='sleep'?' min':' kcal'):''}</p>`;
+ let items=[],selected,values;
+ const show=html=>{host.innerHTML=html;window.scrollTo(0,0)};
+ function list(message=''){
+  show(`<p role="status">${esc(message)}</p>${btn('new','＋ New template')}${open?'':'<p>Assignment opens with the next term.</p>'}
+  ${items.map((c,i)=>`<article class="my-box">${summary(c)}${open?btn('pick-'+i,'Choose teams'):''}${btn('copy-'+i,'Duplicate')}${btn('delete-'+i,'Remove')}</article>`).join('')||'<p>No saved templates.</p>'}`);
+ }
+ async function run(op='list',payload={}){
+  if(!host.isConnected||host.hasAttribute('aria-busy'))return;
+  host.setAttribute('aria-busy','true');show('Checking…');
+  try{
+   const result=await request(op,payload);
+   if(!host.isConnected)return;
+   if(op==='list'){items=result;list()}
+   else if(op==='assign')list('Assigned to '+result+(result===1?' team.':' teams.'));
+   else{items=items.filter(c=>c.id!==payload.id);list('Template removed.')}
+  }catch(e){
+   if(!host.isConnected)return;
+   const message=e.message==='Title in use'?'A team already has this title. Nothing assigned.':'Could not confirm. Refresh Team leader.';
+   show('<p role="alert">'+message+'</p>'+btn('reload','Reload templates'));
+  }finally{host.removeAttribute('aria-busy')}
+ }
+ function choose(){
+  const first=term.start>data.day?term.start:data.day;
+  show(`<form class="my-box">${summary(selected)}
+  <label>Starts<input name="start" type="date" required min="${first}" max="${term.end}" value="${values.start||first}"></label>
+  <label>Ends<input name="end" type="date" required min="${first}" max="${term.end}" value="${values.end||term.end}"></label>
+  ${btn('all','Select all / clear')}
+  ${teams.map((t,i)=>`<label style="display:flex;align-items:center;gap:10px;min-height:44px"><input type="checkbox" style="width:22px;height:22px" name="team" value="${i}" ${values.teams.includes(t.id)?'checked':''}>${esc(t.name)}</label>`).join('')}
+  <p role="alert"></p><button class="btn primary">Review</button>${btn('cancel','Cancel')}</form>`);
+  host.querySelector('form').onsubmit=e=>{
+   e.preventDefault();
+   const f=new FormData(e.target),chosen=f.getAll('team').map(i=>teams[i]);
+   if(!chosen.length||f.get('start')>f.get('end')){host.querySelector('[role=alert]').textContent='Check dates and choose a team.';return}
+   values={id:selected.id,term:term.id,start:f.get('start'),end:f.get('end'),teams:chosen.map(t=>t.id)};
+   show(`<article class="my-box">${summary(selected)}<p>${date(values.start)} – ${date(values.end)}</p><ul>${chosen.map(t=>'<li>'+esc(t.name)+'</li>').join('')}</ul>
+    ${chosen.length>1?'<p>Shared challenges are view only in the app.</p>':''}${btn('assign','Assign to '+chosen.length+(chosen.length===1?' team':' teams'))}${btn('change','Back')}</article>`);
+  };
+ }
+ host.onclick=e=>{
+  const key=e.target.closest('[data-tpl]')?.dataset.tpl;
+  if(!key||host.hasAttribute('aria-busy'))return;
+  const [op,i]=key.split('-');
+  if(i!==undefined){selected=items[i];values={teams:[]}}
+  if(op==='new')edit({measure:'steps'});
+  if(op==='copy')edit({...selected,title:''});
+  if(op==='cancel')list();
+  if(op==='reload')run();
+  if(op==='pick'||op==='change')choose();
+  if(op==='all'){const boxes=[...host.querySelectorAll('[name=team]')],all=boxes.every(b=>b.checked);boxes.forEach(b=>b.checked=!all)}
+  if(op==='assign')run('assign',values);
+  if(op==='delete')show('<article class="my-box">'+summary(selected)+'<p>Assigned challenges stay in place.</p>'+btn('remove','Remove template')+btn('cancel','Cancel')+'</article>');
+  if(op==='remove')run('remove',{id:selected.id});
+ };
+ run();
+}
+
+// Only an intentional open contacts the server. No health readings or stored staff session.
+function extraPanel(staff=false){
+ return '<details class="my-box extra-plan" data-extra="'+(staff?'team':'personal')+'"><summary>'+(staff?'Team challenge & approvals':'My challenge')+'</summary><div data-extra-body></div></details>';
+}
+function bindExtra(staffApi=null,squad=null,home=null){
+ const host=home?.host||document.querySelector(staffApi?'[data-extra="team"]':'[data-extra="personal"]');
+ if(!host)return;
+ const body=host.querySelector('[data-extra-body]'),owner=null;
+ const names={steps:'Steps',run:'Running',cycle:'Cycling',row:'Rowing',sleep:'Recovery nights',energy_points:'Burn Together',pauses:'Reset pauses',reviews:'Learn & Share',checks:'Equipment checks',plans:'Planning sessions',improvements:'Workspace improvements'};
+ const label=k=>esc(names[k]||k);
+ let model=null,busy=false;
+ function draw(op){
+  if(!model){body.innerHTML='<p>No upcoming challenge window.</p>';return}
+  if(model.version===2&&typeof submissionUI==='function'){
+   const note=({save:'Draft saved',propose:'Submitted for approval',approve:'Goal approved',return:'Returned for revision'})[op]||'';
+   submissionUI(body,model,run,home,note);
+   if(note)body.querySelector('[data-extra-message]').scrollIntoView({block:'center'});
+   return;
+  }
+  if(home){body.textContent='Goal service update required.';return}
+  const {items,options,staff,start,end,eligible,admin}=model;
+  const budget=staff?100:10;
+  const available=eligible<=end&&!items.some(x=>x.personal!==staff&&x.state!=='returned');
+  const date=s=>new Date(s+'T12:00:00Z').toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'});
+  body.innerHTML=`<small>${date(start)} – ${date(end)}</small>
+  ${items.map((x,i)=>`<div class="extra-item"><b>${esc(x.title)}</b>
+    <small>${x.personal?esc(x.name||'Personal'):'Team'} · ${esc(x.state)} · ${label(x.metric)}</small>
+    <div>${fmt(x.target)}${x.metric==='energy_points'?' pts':''} / week · ${x.personal?10:100} pts</div>
+    ${x.metric==='energy_points'?burnHelp('burn points',x.target,x.personal&&!staff):''}
+    ${x.state==='approved'?`<small>Starts ${date(x.starts)}${x.points==null?'':' · '+fmt(x.week)+' pts this week · '+fmt(x.points)+' total'}</small>`:''}
+    ${admin&&x.state==='pending'?`<small>Suggested ${fmt(x.suggested)} · ${Math.round(x.target/x.suggested*100)}%</small>
+      ${x.canReview?`<div class="daily-tabs"><button type="button" class="btn primary" data-approve="${i}">Approve</button><button type="button" class="btn ghost" data-return="${i}">Return</button></div>`:'<small>Independent linked admin needed</small>'}`:''}</div>`).join('')}
+  ${available?`<form class="extra-form">
+    <label>${staff?'Team':'Personal'} challenge<input name="title" required minlength="3" maxlength="60" placeholder="Short title · No sensitive details"></label>
+    <label>Metric<select name="metric">${options.map(o=>`<option value="${esc(o.metric)}">${label(o.metric)} · ${esc(o.metric==='energy_points'?'pts':o.unit)}</option>`).join('')}</select></label>
+    <label>Weekly target<input type="number" name="target" required inputmode="decimal"></label><small data-kcal></small>
+    <small data-range-hint></small><div role="status" data-calibration></div>
+    <small>One slot per term. Uses existing logs from ${date(eligible)}. ${staff?'One team bonus.':'Admins see your name, title, metric and target.'}</small>
+    <button class="btn primary">Submit for approval</button>
+  </form>`:''}<p role="status" data-extra-message></p><button class="btn ghost" type="button" data-extra-refresh>Refresh</button>`;
+  const form=body.querySelector('form');
+  if(form){
+   const {target,metric}=form.elements;
+   const option=()=>options.find(o=>o.metric===metric.value);
+   const check=()=>{
+    const o=option(),v=target.valueAsNumber,ok=target.validity.valid&&v>=o.minimum&&v<=o.maximum;
+    const kcal=form.querySelector('[data-kcal]');
+    kcal.hidden=o.metric!=='energy_points';
+    kcal.textContent=kcal.hidden?'':burnHintText(v,!staff);
+    form.querySelector('button').disabled=!ok;
+    form.querySelector('[data-calibration]').textContent=ok?'Halfway '+budget/2+' pts · Full target '+budget+' pts':'Choose a target within range';
+   };
+   metric.onchange=()=>{
+    const o=option();target.min=o.minimum;target.max=o.maximum;target.step=o.increment;target.value=o.suggested;
+    form.querySelector('[data-range-hint]').textContent='Suggested '+fmt(o.suggested)+' · Range '+fmt(o.minimum)+'–'+fmt(o.maximum)+' '+(o.metric==='energy_points'?'pts':o.unit);
+    check();
+   };
+   target.oninput=check;metric.onchange();
+   form.onsubmit=e=>{e.preventDefault();const f=Object.fromEntries(new FormData(form));if(form.reportValidity())void run('propose',f)};
+  }
+  for(const b of body.querySelectorAll('[data-approve],[data-return]')){
+   const op=b.hasAttribute('data-approve')?'approve':'return';
+   b.onclick=()=>run(op,{id:items[+b.dataset[op]].id});
+  }
+  body.querySelector('[data-extra-refresh]').onclick=()=>run('list');
+ }
+ async function run(op,payload={}){
+  if(busy||!host.isConnected)return;
+  busy=true;body.setAttribute('inert','');
+  if(model)payload.plan=model.plan;
+  if(typeof submissionUI==='function')payload.version=2;
+  try{
+   if(!staffApi)throw Error('denied');
+   model=await staffApi.extras({secret:null,op,squad,payload});
+   if(host.isConnected&&owner===null)draw(op);
+  }catch{
+   let message=body.querySelector('[data-extra-message]');
+   if(!message){body.innerHTML='<p role="alert"></p>';message=body.firstChild}
+   message.textContent='Could not confirm. Refresh and check access.';
+   message.scrollIntoView({block:'center'});
+   if(!body.querySelector('[data-extra-refresh]')){
+    const retry=document.createElement('button');retry.type='button';retry.className='btn ghost';retry.textContent='Retry';retry.onclick=()=>run('list');body.append(retry);
+   }
+  }finally{busy=false;body.removeAttribute('inert')}
+ }
+ if(home){void run('list');return}
+ host.ontoggle=()=>{if(host.open&&!model){body.textContent='Checking…';void run('list')}};
+}
+
+// Staff sessions never reuse the member device credential. Clear on exit or backgrounding.
+function leaderPanel(api,paint,demo=false){
+ const measures={manual:'Manual',steps:'Steps',burn:'Active calories (kcal)',run:'Running',cycle:'Cycling',swim:'Swimming',row:'Rowing',sleep:'Recovery nights',food:'Nutrition days',recognition:'Recognition',innovation:'Innovation',safety:'Flight Safety'};
+ let admin=false,termHost=null;
+ let away=false,teams=[],team='',data=null,draft=null,busy=false,error='',note='',epoch=0,timer;
+ const label=k=>k==='pauses'?'Mindful pause':measures[k]||'Manual';
+ const opt=(id,text,choice)=>`<option value="${esc(id)}" ${id===choice?'selected':''}>${esc(text)}</option>`;
+ const button=(action,text,main=false)=>`<button type="button" class="btn ${main?'primary':'ghost'}" data-lead="${action}">${text}</button>`;
+ const date=s=>new Date(s+'T12:00Z').toLocaleDateString('en-GB',{day:'numeric',month:'short',timeZone:'Europe/London'});
+ function closePanel(){termHost?.dispose?.();termHost?.replaceChildren();termHost=null}
+ function clear(){
+  admin=false;closePanel();away=false;epoch++;clearTimeout(timer);api.logout();teams=[];team='';data=null;draft=null;busy=false;error='';note='';
+ }
+ function exit(){document.querySelector('#staff-tools')?.close()}
+ async function run(action,fields={}){
+  if(busy)return;
+  const recheck=action==='return';
+  const ticket=++epoch;
+  busy=true;error='';note='';paint();
+  try{
+   if(action==='login'||action==='return'){
+    const list=action==='login'?await api.login(fields):await api.call('teams',null);
+    if(action==='login')fields={};
+    if(ticket!==epoch)return;
+    if(!list?.length){clear();error='No authorised teams.';paint();return}
+    if(action==='login')timer=setTimeout(exit,15*60000);
+    if(!list.some(t=>t.id===team)){team=list[0].id;draft=null}
+    teams=list;
+    fields={};action='dashboard';
+   }
+   const [result,access]=await Promise.all([
+    api.call(action,team,fields),
+    !demo&&action==='dashboard'&&api.terms?api.terms('list').then(s=>!!s?.current,e=>e.message==='denied'?false:null):admin
+   ]);
+   if(ticket!==epoch)return;
+   admin=access;
+   if(draft&&action==='dashboard'){
+    if(data?.term?.id!==result.term?.id||data?.day!==result.day||(draft.id&&!result.goals.some(c=>c.id===draft.id&&c.revision===draft.revision&&!c.readonly&&c.locked===draft.locked))){
+     draft=null;note='Challenge changed. Review before editing.';
+    }
+   }else draft=null;
+   data=result;
+   if(action!=='dashboard')note=({create:'Challenge created',edit:'Changes saved',pause:'Challenge paused',resume:'Challenge resumed'})[action];
+  }catch(e){
+   if(ticket!==epoch)return;
+   if(recheck||e.message==='denied'||!data||!document.querySelector('.lead')){clear();error=e.message==='mfa'?'Use the portal for multi-factor sign-in.':'Check staff access and sign in again.';paint();return}
+   error=['Refresh challenges','Title in use','Scoring locked','Shared challenge','Check dates, target and factor','Check limits','Whole number required','Term unavailable','Check title and objective','Check unit'].includes(e.message)?e.message:'Could not confirm. Refresh before trying again.';
+  }finally{if(ticket===epoch){busy=false;paint()}}
+ }
+ function form(){
+  const c=draft,locked=c.locked;
+  const field=(name,title,type='text',attrs='')=>`<label>${title}<input type="${type}" name="${name}" value="${esc(c[name]??'')}" ${attrs}></label>`;
+  const binary=['food','sleep'].includes(c.measure);
+  const limits=c.measure==='sleep'?'minutes asleep':'logged kcal';
+  const earliest=data.term?.start>data.day?data.term.start:data.day;
+  return `<form class="my-box" id="leader-form"><h2>${c.template?'New template':c.id?'Edit challenge':'New challenge'}</h2>
+   ${field('title','Name','text','required maxlength="80"')}
+   <label>Objective<textarea name="description" required maxlength="350" rows="2">${esc(c.description||'')}</textarea></label>
+   ${locked?'<p>Scoring settings locked</p>':`
+   <label>Measure<select name="measure">${Object.keys(measures).map(k=>opt(k,label(k),c.measure)).join('')}</select></label>
+   ${c.measure==='manual'?field('unit','Unit','text','required maxlength="24"'):''}
+   ${field('target','Team target'+(['run','cycle','row','swim'].includes(c.measure)?' (km)':c.measure==='burn'?' (kcal)':''),'number','required min="0.01" max="1000000000" step="0.01"')}
+   ${c.template?'':'<div data-suggest></div>'}
+   ${binary?field('min','Minimum '+limits,'number','required min="1"')+field('max','Maximum '+limits+' (optional)','number','min="1"'):''}
+   ${c.template?'':field('start','Starts','date',`required min="${earliest}" max="${data.term.end}"`)}
+   ${c.template?'':field('end','Ends','date',`required min="${earliest}" max="${data.term.end}"`)}
+   <label>Primary performance factor<select name="psf" required><option value="">Choose a factor</option>${data.factors.filter(f=>visibleFactor(f)||f.id===c.psf).map(f=>opt(f.id,factorCaption(f.name),c.psf)).join('')}</select></label>
+   <details class="extra-factors"><summary>Additional factors (${(c.extras||[]).length})</summary>
+   ${data.factors.filter(f=>visibleFactor(f)||c.extras?.includes(f.id)).map(f=>`<label style="display:flex;align-items:center;gap:10px;min-height:44px"><input type="checkbox" style="width:22px;height:22px" name="extra" value="${esc(f.id)}" ${f.id===c.psf?'disabled':(c.extras||[]).includes(f.id)?'checked':''}>${esc(factorCaption(f.name))}</label>`).join('')}</details>` }
+   <button class="btn primary">${c.template?'Save template':c.id?'Save changes':'Create challenge'}</button>${button('cancel','Cancel')}</form>`;
+ }
+ function summary(){
+  const w=data.weeks[0],peak=Math.max(1,...data.weeks.map(x=>x.contributors));
+  return `<section class="my-box"><h2>This week</h2><div class="leader-metrics">
+  <div><b>${w.contributors}/${data.members}</b>Active</div><div><b>${w.actions}</b>Actions</div><div><b>${w.recognition}</b>Recognition</div></div>
+  <h3>Weekly contributors</h3>
+  ${data.weeks.slice().reverse().map((x,i)=>`<div class="lead-bar"><span>${i===3?'So far':date(x.week)}</span><progress max="${peak}" value="${x.contributors}"></progress><b>${x.contributors}</b></div>`).join('')}
+  </section>`;
+ }
+ function goal(c,i){
+  const pct=c.target>0?Math.floor(100*c.actual/c.target):0;
+  const status=!c.active?'Paused':c.end<data.day?'Ended':c.start>data.day?'Scheduled':pct>=100?'Complete':'Active';
+  return `<article id="lead-goal-${i}" class="my-box"><div class="lead-meta">${status} · ${date(c.start)} – ${date(c.end)}</div>
+   <h3>${esc(c.title)}</h3>${headspaceLinks(c)}<p>${esc(c.description)}</p>
+   <small>${[c.psf,...(c.extras||[])].map(id=>data.factors.find(f=>f.id===id)?.name).filter(Boolean).map(esc).join(' · ')}</small>
+   ${burnHelp(c.unit)}<div class="lead-line"><b>${esc(fmt(c.actual))} / ${esc(fmt(c.target))} ${esc(c.unit)}</b><b>${pct}%</b></div>
+   <progress max="100" value="${Math.min(100,pct)}"></progress>
+   <p>${c.contributors} contributor${c.contributors===1?'':'s'}${c.min?' · '+c.min+(c.max?'–'+c.max:'+')+(['sleep','pauses'].includes(c.measure)?' min':' kcal'):''}</p>
+   ${admin&&api.templates&&Object.hasOwn(measures,c.measure)?button('reuse-'+i,'Use as template'):''}
+   ${c.readonly||c.measure==='pauses'?'<span class="lead-meta">View only</span>':`<div class="lead-line">${button('edit-'+i,c.locked?'Edit wording':'Edit')}${c.locked?'':button((c.active?'pause-':'resume-')+i,c.active?'Pause':'Resume')}</div>`}</article>`;
+ }
+ function view(){
+  if(away)return '<div class="my lead"><p>Checking teams…</p></div>';
+  if(termHost)return `<div class="my lead"><header class="lead-line"><h1>${termHost.className==='target-planner'?'Target planner':termHost.className==='pilot-reports'?'Pilot testing':termHost.className==='templates'?'Challenge templates':termHost.className==='admin-panel'?'Members':'Terms &amp; standings'}</h1>${''}</header>${button('back','← Team leader')}<div data-terms-slot></div></div>`;
+  const login=button('demo','Retry staff access');
+  return `<div class="my lead"><header class="lead-line"><h1>Team leader</h1>${teams.length?'':''}</header>
+  <div role="status">${esc(error||note)}</div>
+  ${busy?'<p>Working…</p>':!data?login:`
+   <div class="lead-line"><select aria-label="Team"   id="leader-team" ${draft?'disabled':''}>${teams.map(t=>opt(t.id,t.name,team)).join('')}</select>${draft?'':button('refresh','Refresh')}</div>
+   ${!draft&&api.planner?button('planner','Target planner →',true):''}
+   ${draft?form():`${api.extras?extraPanel(true):''}${leadPace(data)}${factorCoverage(data)}${summary()}
+   ${admin!==false?`<details open class="my-box staff-manage"><summary>Manage workspace</summary>
+   ${draft?'':admin?button('terms','Terms &amp; standings →',true):admin===null?'<p>Term access unavailable. Refresh to retry.</p>':''}
+   ${admin&&!draft&&api.templates?button('templates','Challenge templates →'):''}
+
+   ${!draft&&api.members?button('members',admin?'Manage members →':'Link phone →'):''}
+   </details>`:''}
+   <h2>Challenges</h2>
+   ${data.term&&data.term.end>=data.day?button('new','＋ New challenge',true):'<p>No open term.</p>'}
+   ${data.goals.map(goal).join('')||'<p>No team challenges yet.</p>'}`}`}
+   ${demo?'':'<button class="btn ghost" hidden></button>'}</div>`;
+ }
+ function backToTeam(){
+  if(!termHost||termHost.hasAttribute('aria-busy'))return;
+  closePanel();window.scrollTo(0,0);void run('dashboard');
+ }
+ function openTerms(){
+  if(!admin||busy||draft||termHost)return;
+  const host=document.createElement('section');
+  termHost=host;host.className='term-manager';host.textContent='Loading terms…';
+  paint();window.scrollTo(0,0);
+  void mountMobileTerms(host,async(action,payload)=>{
+   if(host!==termHost||!host.isConnected||document.hidden)throw Error('denied');
+   const result=await api.terms(action,payload);
+   if(host!==termHost)throw Error('denied');
+   const labels=new Map(teams.map(t=>[t.id,t.name]));
+   for(const c of result.choices||[])c.team=labels.get(c.team_id)||c.team;
+   return result;
+  },backToTeam);
+ }
+ function editTemplate(c){
+  closePanel();draft={...c,id:null,locked:false,template:true};paint();window.scrollTo(0,0);
+ }
+ async function saveTemplate(fields){
+  if(busy)return;
+  const ticket=epoch;busy=true;paint();
+  try{
+   await api.templates('save',team,fields);
+   if(ticket!==epoch)return;
+   draft=null;note='Template saved';error='';
+  }catch(e){
+   if(ticket!==epoch)return;
+   if(e.message==='denied')return exit();
+   error=e.message==='Title in use'?'Name already used.':'Check template details and refresh before retrying.';
+  }finally{if(ticket===epoch){busy=false;paint()}}
+ }
+ function bind(){
+  const root=document.querySelector('.lead');
+  if(!root){
+   closePanel();
+   if(teams.length)away=true;
+   else if(busy)clear();
+   return;
+  }
+  if(away){
+   if(busy)return;
+   away=false;
+   void run('return');return;
+  }
+  if(termHost){
+   root.querySelector('[data-terms-slot]').append(termHost);
+
+   root.querySelector('[data-lead=back]').onclick=backToTeam;
+   return;
+  }
+  if(api.extras)bindExtra(api,team);
+  const login=root.querySelector('#staff-login');
+  if(login)login.onsubmit=e=>{e.preventDefault();const f=Object.fromEntries(new FormData(login));login.reset();void run('login',f)};
+  const choose=root.querySelector('#leader-team');
+  if(choose)choose.onchange=()=>{team=choose.value;data=null;void run('dashboard')};
+  const editor=root.querySelector('#leader-form');
+  if(editor){
+   const fields=()=>{
+    const values=new FormData(editor),f=Object.fromEntries(values);
+    delete f.extra;
+    if(!draft.locked)f.extras=values.getAll('extra').filter(id=>id!==f.psf);
+    return f;
+   };
+   function suggest(){
+    const slot=editor.querySelector('[data-suggest]');
+    if(!slot)return;
+    const guess=leadEstimate(data,draft);
+    if(!guess){slot.textContent='';return}
+    slot.innerHTML=`<button class="btn ghost" type="button">Use ${guess.value.toLocaleString('en-GB')} · ${data.members} members × ${guess.days} days</button><small>Based on ${guess.samples} matching challenge${guess.samples===1?'':'s'}</small>`;
+    slot.firstChild.onclick=()=>{editor.elements.target.value=guess.value;draft.target=guess.value};
+   }
+   suggest();
+   editor.oninput=()=>{
+    const primary=editor.elements.psf;
+    for(const box of editor.querySelectorAll('[name=extra]')){
+     box.disabled=primary.value===box.value;
+     if(box.disabled)box.checked=false;
+    }
+    Object.assign(draft,fields());suggest();
+    const summary=editor.querySelector('.extra-factors summary');
+    if(summary)summary.textContent='Additional factors ('+draft.extras.length+')';
+   };
+   const metric=editor.elements.measure;
+   if(metric)metric.onchange=()=>{editor.oninput();delete draft.min;delete draft.max;delete draft.unit;paint()};
+   editor.onsubmit=e=>{
+    e.preventDefault();
+    const f=fields();
+    if(f.end<f.start||(f.max&&Number(f.max)<Number(f.min))||(f.measure==='sleep'&&Math.max(+f.min,+f.max)>1500)){
+      root.querySelector('[role=status]').textContent='Check dates and limits.';return;
+    }
+    if(!draft.locked&&['steps','burn','sleep','food','recognition','innovation','safety'].includes(f.measure)&&!Number.isInteger(+f.target)){
+     root.querySelector('[role=status]').textContent='Choose a whole number.';return
+    }
+    if(draft.template)return saveTemplate(f);
+    const op=draft.id?'edit':'create';
+    if(draft.id)Object.assign(f,{id:draft.id,revision:draft.revision});
+    void run(op,{...f,term:data.term.id});
+   };
+  }
+  root.querySelectorAll('[data-lead]').forEach(b=>b.onclick=()=>{
+   const [op,n]=b.dataset.lead.split('-');
+   note=error='';
+   if(op==='exit')return exit();
+   if(op==='terms')return openTerms();
+   if(op==='planner'&&api.planner&&!termHost&&!draft&&!busy){
+    const host=document.createElement('section');
+    termHost=host;host.className='target-planner';paint();window.scrollTo(0,0);
+    return mountTargets(host,team,(action,squad,payload)=>{
+     if(host!==termHost||document.hidden||!host.isConnected)throw Error('denied');
+     return api.planner(action,squad,payload);
+    },exit);
+   }
+   if(admin&&api.templates&&!termHost&&!draft&&!busy){
+    if(op==='reuse')return editTemplate(data.goals[n]);
+    if(op==='templates'){
+     const host=document.createElement('section');termHost=host;host.className='templates';paint();
+     return challengeLibrary(host,teams,data,(action,payload)=>{
+      if(host!==termHost||document.hidden||!host.isConnected)throw Error('denied');
+      return api.templates(action,team,payload);
+     },editTemplate,label,date);
+    }
+   }
+   if(op==='members'&&api.members&&!termHost&&!draft&&!busy){
+    const host=document.createElement('section');
+    termHost=host;host.className='admin-panel';paint();window.scrollTo(0,0);
+    return memberAdmin(host,teams,team,(...args)=>{
+     if(host!==termHost||document.hidden||!host.isConnected)throw Error('denied');
+     return api.members(...args);
+    },!admin);
+   }
+   if(op==='demo')return run('login');
+   if(op==='refresh')return run('dashboard');
+   if(op==='factor'&&!draft&&!busy)draft=factorDraft(data,+n);
+   if(op==='new')draft={measure:'steps',start:data.day>data.term.start?data.day:data.term.start,end:data.term.end};
+   if(op==='cancel')draft=null;
+   if(op==='edit')draft={...data.goals[n]};
+   if(['pause','resume'].includes(op)){
+    const c=data.goals[n];return run(op,{id:c.id,revision:c.revision,term:data.term.id});
+   }
+   paint();window.scrollTo(0,0);
+  });
+ }
+ return {view,bind,clear,start:()=>run('login')};
+}
+
+const spring=c=>c.start_date==='2027-01-04'&&c.end_date==='2027-03-28';
+const quotas={steps:35000,run:5,cycle:20,row:2,energy_points:49,sleep:5,pauses:3,reviews:3,checks:3,plans:3,improvements:3};
+function measure(c){
+ const key=({'Plan ahead':'plans','Better workspace':'improvements','Ready to work':'checks','Learn & Share':'reviews'})[c.title]||c.mobile_metric||connectedMeasure(c).activity||c.unit;
+ return c.unit==='burn points'?'energy_points':key;
+}
+function headspaceLinks(c){
+ if(!(c.unit==='pauses'||c.metric==='pauses'||c.measure==='pauses'||/^reset together$/i.test(c.title)))return '';
+ return '<details class="pause-help"><summary>Headspace · Open or set up</summary><p><a href="https://www.headspace.com/login" target="_blank" rel="noopener noreferrer">Open Headspace ↗</a></p><p>Eligible Royal Navy members can <a href="https://work.headspace.com/royal-navy-wellbeing/member-enroll" target="_blank" rel="noopener noreferrer">enrol for free</a>. Create or link an account using your civilian email. Verify your @mod.gov.uk address and confirm both emails if new.</p><p>Install Headspace and sign in. Allow mindfulness sharing with Health Connect or Apple Health and connect Activity in KUDOS. Complete at least three minutes of meditation or breathing. One Pause per day.</p></details>';
+}
+function burnHintText(n){return fmt(n*240)+' kcal for women · '+fmt(n*300)+' kcal for men'}
+function burnHelp(unit,n=1){return unit==='burn points'?'<small>Total calories including rest · '+burnHintText(n)+'</small>':''}
+function portalMeasure(c){
+ const key=measure(c);
+ const description=goalMeasure(key).subtitle||c.unit;
+ return '<div class="measure-label">'+esc(description)+'</div>'+burnHelp(c.unit)+headspaceLinks(c);
+}
+function memberRows(p){
+ return activeTeamChallenges(p.team_id).filter(c=>c.source_type==='progress'&&c.start_date<=today()&&today()<=c.end_date).map(c=>{
+  const a=measure(c),s=challengeStats(c);
+  return connectedMeasure({...c,activity:a==='reviews'?'shares':a,factors:c.psfs,start:c.start_date,end:c.end_date,actual:s.actual,target:s.target,
+    personal:spring(c)&&quotas[a]?12*quotas[a]:s.target/10,mine:personalContribution(p.id,c)});
+ });
+}
+let mapMode=0,mapSpoke=0;
+function memberProgress(p,teamMode=false){
+ const rows=memberRows(p);
+ const earned=scoreBreakdown(p.id);
+ const credits=rows.some(spring)?{basis:36,recognition:earned.recognition/20,innovation:earned.innovation/20,safety:earned.safety/20}:null;
+ return chartSpokes(rows,credits,teamMode?2:0,today());
+}
+function weeklyCard(p){
+ const week=weekStartISO(),history=profileWeeklyRows(p.id);
+ const count=w=>Number(history.find(r=>r.week_start===w)?.action_count||0);
+ const active=memberProgress(p).filter(s=>s.value!==null).sort((a,b)=>a.value-b.value);
+ const focus=active.find(s=>s.value<1);
+ return `<details class="card week-panel"><summary>My week <span>${fmt(count(week))} contributions</span></summary>
+ <div class="week-bars">${[-3,-2,-1,0].map(n=>{const w=shiftWeek(week,n);return '<div><span>'+(n?w.slice(8)+'/'+w.slice(5,7):'This week')+'</span><progress max="'+Math.max(1,...[-3,-2,-1,0].map(i=>count(shiftWeek(week,i))))+'" value="'+count(w)+'"></progress><b>'+count(w)+'</b></div>'}).join('')}</div>
+ ${focus?`<button class="btn ghost" data-focus-psf="${spokeLabels.findIndex(l=>l.join(' ')===focus.name)}">Term focus · ${esc(factorCaption(focus.name))} →</button>`:''}</details>`;
+}
+function standings(team){
+ const teams=state.data.teams.filter(t=>t.active!==false).map(t=>({...t,score:teamScore(t.id)})).sort((a,b)=>b.score-a.score);
+ return '<details class="card week-panel"><summary>Team standings <span>'+fmt(teamScore(team))+' KUDOS</span></summary>'+teams.map((t,i)=>`<div class="rank-row" ${t.id===team?'aria-current="true"':''}><span>${teams.findIndex(r=>r.score===t.score)+1} · ${esc(t.name)}</span><b>${fmt(t.score)}</b></div>`).join('')+'</details>';
+}
+function scoringGuide(challenges){
+ const daily=challenges.some(spring);
+ return `<details class="card week-panel"><summary>How points work</summary><p>${daily?'Up to 50 activity points daily. 1,000 steps earn 4 points. Running, cycling and rowing earn 3, 1 and 4 per km respectively. A recovery night earns 10, a qualifying workplace action or Pause earns 5 once per measure per day. One Burn point equals 240 total kcal for women or 300 for men.':'Winter Pilot · Each 1% of the team target earns 10 points, up to 100 per person per challenge. Burn Together uses active calories.'}</p><p>Recognition, improvement and safety contributions earn 20 points each.</p><p>Spring goals · Up to 10 personal and 100 shared team points per week, split equally across approved measures. Each measure stops earning at its target.</p></details>`;
+}
+function paintMap(reveal=false){
+ const box=document.querySelector('#member-map'),p=currentProfile();
+ if(!box||!p)return;
+ const tabs=['My PSF','My goal','My team','Team goal'];
+ const spokes=memberProgress(p,mapMode===2),s=spokes[mapSpoke];
+ const actions=factorActions(s.name);
+ const links=s.links.filter(c=>factorActivity(s.name,c)||['burn','energy_points'].includes(c.activity));
+ const prompt=factorCoaching(s.name,links,actions);
+ const row=c=>`<button class="factor-row" data-chart-log="${esc(c.id)}"><span>${esc(c.title)}<small>${fmt(mapMode===2?c.actual:c.mine)} / ${fmt(mapMode===2?c.target:c.personal)} ${esc(c.unit)}</small></span><b>${spokePct(c.ratio)} ›</b></button>${headspaceLinks(c)}`;
+ const route=actions.length?'data-special="'+actions[0]+'"':links.length?'data-chart-log="'+esc(links[0].id)+'"':'';
+ box.innerHTML=`<div class="map-tabs">${tabs.map((t,i)=>`<button data-mode="${i}" aria-pressed="${mapMode===i}">${t}</button>`).join('')}</div>`+
+ (mapMode%2?`<div class="goal-route"><h3>${tabs[mapMode]}</h3><p>${mapMode===1?'Open My goal on your linked phone to choose measures, submit for approval and see private progress.':'View the approved goal on your linked phone. Team reps and admins can propose a goal in Team leader.'}</p>${mapMode===3&&staffAvailable()?staffButton():''}</div>`:
+ `<div class="map-grid"><div class="factor-plot">${drawFactorPlot(spokes,mapSpoke)}<div class="map-note">${mapMode===2?'Team challenge progress':'Manual progress · See complete activity on your linked phone'}</div></div><div class="map-readout"><div class="eyebrow">Term progress · ${spokePct(s.value)}</div><h3>${esc(factorCaption(s.name))}</h3>
+ ${prompt&&route?`<button class="map-tip" ${route}>${esc(prompt)} →</button>`:''}
+ ${actions.map(k=>`<button class="btn ghost" data-special="${k}">${({recognition:'Give recognition',safety:'Log safety issue',innovation:'Suggest improvement'})[k]}</button>`).join('')}
+ ${s.extra.map(x=>'<p>'+esc(x.title)+' · '+fmt(x.count)+'</p>').join('')}${s.links.map(row).join('')||'<p>No linked challenge this term.</p>'}</div></div>`);
+ previewGoals(box);
+ box.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{mapMode=+b.dataset.mode;paintMap();box.querySelector('[data-mode][aria-pressed=true]').focus({preventScroll:true})});
+ box.querySelectorAll('[data-spoke]').forEach(b=>{
+  b.onclick=()=>{mapSpoke=+b.dataset.spoke;paintMap(true)};
+  b.onkeydown=e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();b.onclick()}};
+ });
+ box.querySelectorAll('[data-chart-log]').forEach(b=>b.onclick=()=>{
+  history.pushState({chartLog:true},'');state.challengeFilter=b.dataset.chartLog;state.view='log';render();window.scrollTo(0,0);
+ });
+ box.querySelectorAll('[data-special]').forEach(b=>b.onclick=()=>document.querySelector('.contribution-actions [data-special="'+b.dataset.special+'"]')?.click());
+ box.querySelector('[data-open-leader]')?.addEventListener('click',openStaff);
+ if(reveal){
+  box.querySelector('[aria-pressed=true][data-spoke]')?.focus({preventScroll:true});
+  box.querySelector('.map-readout')?.scrollIntoView({block:'nearest',behavior:'smooth'});
+ }
+}
+window.addEventListener('popstate',()=>{if(state.view==='log'&&document.querySelector('[data-chart-back]')){state.view='home';render();document.querySelector('#member-map')?.scrollIntoView({block:'center'})}});
+function previewGoals(box){
+ const host=box.querySelector('.goal-route');
+ if(!host||mapMode!==1||today()>'2027-03-28')return;
+ const units={steps:'steps',run:'km',cycle:'km',row:'km',energy_points:'Burn points',sleep:'nights',pauses:'pauses',reviews:'activities',checks:'checks',plans:'plans',improvements:'improvements'};
+ const keys=Object.keys(quotas);
+ const days=goalDays('2027-01-04',today());
+ const weeks=days<=0?12:Math.max(0,12-Math.ceil(days/7));
+ if(!weeks)return;
+ host.insertAdjacentHTML('beforeend',`<h3>Spring goal planner</h3><small>Preview only · ${weeks} eligible weeks · Nothing is saved</small><div class="goal-preview">${keys.map(key=>{
+  const step=units[key]==='km'?0.1:1,target=quotas[key],min=Math.ceil(target*9/(step*10))*step,max=Math.floor(target*11/(step*10))*step;
+  const g=goalMeasure(key);
+  return `<div><label><input type="checkbox" data-draft="${key}"> ${esc(g.title)}<small>${esc(g.subtitle)}</small></label><label hidden>Weekly ${units[key]}<input type="number" min="${min.toFixed(1)}" max="${max.toFixed(1)}" step="${step}" required value="${target}"><small>Suggested ${fmt(target)} · ${fmt(min)}–${fmt(max)}</small></label>${headspaceLinks({metric:key})}</div>`;
+ }).join('')}</div><div class="draft-summary" role="status"></div>`);
+ function update(){
+  const rows=[],factors=new Set();let valid=true;
+  for(const item of host.querySelectorAll('[data-draft]')){
+   const section=item.closest('div'),input=section.querySelector('input[type=number]');
+   input.closest('label').hidden=!item.checked;
+   if(!item.checked)continue;
+   const k=item.dataset.draft,g=goalMeasure(k);
+   if(!input.validity.valid){valid=false;continue}
+   g.factors.forEach(f=>factors.add(f));
+   rows.push(esc(g.title)+' · '+fmt(weeks*input.valueAsNumber)+' '+units[k]+burnHelp(units[k].toLowerCase(),input.valueAsNumber*weeks));
+  }
+  host.querySelector('.draft-summary').innerHTML=!valid?'Choose a weekly target within each range.':rows.length?`<strong>10 points per week · ${fmt(10/rows.length)} per measure at target</strong><p>${rows.join('<br>')}</p>${[...factors].map(n=>esc(factorCaption(n))).join(' · ')}`:'Choose one or more measures.';
+ }
+ host.oninput=update;update();
+}
+
+const staffAvailable=()=>state.authUser&&state.workspaceAccess?.some(a=>a.active&&['workspace_admin','team_rep','organisation_admin'].includes(a.role));
+function staffButton(){return '<button type="button" class="btn navy" data-open-leader>Team leader →</button>'}
+function memberAdmin(host,teams,initial,request,pairOnly=false){
+ let team=initial,rows=[],query='',busy=false;
+ const name=id=>teams.find(t=>t.id===id)?.name||'';
+ const btn=(key,text,primary=false)=>`<button type="button" class="btn ${primary?'primary':'ghost'}" data-admin="${key}">${esc(text)}</button>`;
+ const on=(key,fn)=>host.querySelector('[data-admin="'+key+'"]').onclick=fn;
+ const options=id=>teams.map(t=>`<option value="${esc(t.id)}" ${t.id===id?'selected':''}>${esc(t.name)}</option>`).join('');
+ const identity=r=>`<h3>${esc(r.name)}</h3><p>${esc(name(team))} · ${esc(r.code||'')} · ${r.active?'Active':'Disabled'}</p>`;
+ async function run(op='list',payload={}){
+  if(busy||!host.isConnected)return;
+  host.dispose?.();busy=true;host.setAttribute('aria-busy','true');host.textContent='Checking…';
+  try{
+   const result=await request(pairOnly&&op==='list'?'pair':op,team,payload);
+   if(!host.isConnected)return;
+   if(op==='list'){rows=result;list();return}
+   if(result?.ok!==true)throw Error();
+   if(op==='pair')host.innerHTML='<p role="status">Matched. Ask the member to tap Finish linking.</p>'+btn('done','Back to members',true);
+   else if(op==='issue'){
+    if(!/^[A-F0-9]{20}$/.test(result.pin))throw Error();
+    host.innerHTML=`<div class="my-box">${identity(rows.find(r=>r.id===payload.id))}<p>Single use · 10 minutes</p><strong class="admin-pin">${result.pin.match(/.{4}/g).join(' ')}</strong><p>Show only to this member.</p>${btn('done','Hide code',true)}</div>`;
+    const pin=host.querySelector('.admin-pin');
+    const expiry=setTimeout(()=>{pin.textContent='Expired'},600000);
+    host.dispose=()=>{clearTimeout(expiry);pin.textContent='';delete host.dispose};
+   }else host.innerHTML='<p role="status">Change saved.</p>'+btn('done','Back to members',true);
+   on('done',()=>run());
+  }catch(e){
+   if(!host.isConnected)return;
+   host.innerHTML='<p role="alert">'+(e.message==='denied'?'Administrator access required.':'Could not confirm. Refresh the list before retrying.')+'</p>'+btn('reload','Refresh');
+   on('reload',()=>run());
+  }finally{busy=false;host.removeAttribute('aria-busy')}
+ }
+ function list(){
+  host.innerHTML=`<label>Team<select id="admin-team">${options(team)}</select></label><label>Find a member<input type="search" autocomplete="off" value="${esc(query)}"></label><div id="admin-results"></div>`;
+  host.querySelector('select').onchange=e=>{team=e.target.value;query='';void run()};
+  function draw(){
+   const box=host.querySelector('#admin-results');
+   box.innerHTML=rows.map((r,i)=>(r.name+' '+(r.code||'')).toLowerCase().includes(query.toLowerCase().trim())?
+    `<button class="my-line" data-person="${i}"><span><b>${esc(r.name)}</b><small>${esc(r.code||'')} · ${pairOnly?'Link phone':!r.active?'Disabled':r.linked?'Linked':r.pending?'Code issued':'No phone'}</small></span>›</button>`:'').join('')||'<p>No matching members</p>';
+   box.querySelectorAll('[data-person]').forEach(b=>b.onclick=()=>edit(rows[b.dataset.person]));
+  }
+  host.querySelector('input').oninput=e=>{query=e.target.value;draw()};draw();
+ }
+ function pair(r){
+  host.innerHTML=`<section class="my-box">${identity(r)}
+   <form><label>Member’s four digits<input name="digits" type="text" inputmode="numeric" pattern="[0-9]{4}" required maxlength="4" autocomplete="off"></label>
+   <button class="btn primary">Check phone</button></form>
+   <div role="status"></div>${btn('cancel','Cancel')}</section>`;
+  const form=host.querySelector('form'),status=host.querySelector('[role=status]');
+  on('cancel',()=>{if(!busy)list()});
+  form.onsubmit=async e=>{
+   e.preventDefault();
+   const pin=form.elements.digits.value;
+   if(!/^[0-9]{4}$/.test(pin)||busy)return;
+   busy=true;form.querySelector('button').disabled=true;
+   try{
+    const result=await request('pair',team,{target:r.id,pin,ticket:null});
+    if(!form.isConnected)return;
+    if(!result?.ticket||!/^[A-F0-9]{6}$/.test(result.label))throw Error();
+    form.remove();
+    status.innerHTML=`<p>Check identity and match this label on the member’s phone.</p><strong class="admin-pin">${result.label}</strong>
+     <p>Finishing on their phone replaces the existing link.</p>${btn('match','Identity and label match',true)}`;
+    on('match',()=>run('pair',{target:r.id,pin,ticket:result.ticket}));
+   }catch{status.textContent='Check the digits and expiry. Try again.'}
+   finally{busy=false;form.querySelector('button').disabled=false}
+  };
+ }
+ function edit(r){
+  if(pairOnly)return pair(r);
+  const actions={rename:'Save name',move:'Move team',issue:'Link phone',revoke:'Revoke phone',disable:'Disable profile',enable:'Restore profile'};
+  host.innerHTML=`<section class="my-box">${identity(r)}
+   <label>Name<input autocomplete="off" maxlength="100" value="${esc(r.name)}"></label>${btn('rename',actions.rename)}
+   ${r.active?`<label>Team<select>${options(team)}</select></label>${btn('move',actions.move)}${btn('pair',actions.issue,true)}${btn('issue','Older app code')}`:''}
+   ${r.linked||r.pending?btn('revoke',actions.revoke):''}
+   ${r.active?btn('disable',actions.disable):btn('enable',actions.enable)}
+   <p role="alert"></p>${btn('back','Back to members')}</section>`;
+  window.scrollTo(0,0);on('back',list);
+  host.querySelectorAll('[data-admin]:not([data-admin=back])').forEach(b=>b.onclick=()=>{
+   const op=b.dataset.admin,field=host.querySelector('input').value.trim(),dest=host.querySelector('select')?.value;
+   if(op==='pair')return pair(r);
+   if(op==='move'&&dest===team||op==='rename'&&(!field||field===r.name||/[<>]/.test(field))){
+    host.querySelector('[role=alert]').textContent=op==='move'?'Choose another team.':'Enter a different valid name.';return;
+   }
+   const f={id:r.id,rev:r.rev};
+   if(op==='move')f.team=dest;
+   if(op==='rename')f.name=field;
+   const warnings={move:'Move to '+name(dest)+'? This revokes phone access and may affect standings.',rename:'Change name to '+field+'?',issue:'Create a private code? Using it replaces the current phone.',revoke:'Disconnect the phone and cancel unused codes?',disable:'Hide this profile and revoke phone access? Standings may change.',enable:'Restore this profile? The member must link again.'};
+   host.innerHTML=`<section class="my-box">${identity(r)}<p>${esc(warnings[op])}</p>${btn('cancel','Cancel')}${btn('confirm',actions[op],true)}</section>`;
+   window.scrollTo(0,0);on('cancel',()=>edit(r));on('confirm',()=>run(op,f));
+  });
+ }
+ void run();
+}
+
+function openStaff(){
+ if(!staffAvailable()||document.querySelector('#staff-tools'))return;
+ const host=document.createElement('dialog'),actor=state.authUser.id;
+ host.id='staff-tools';host.setAttribute('aria-label','Team leader');
+ document.body.append(host);host.showModal();
+ async function rpc(name,args){
+  if(!host.open||document.hidden||state.authUser?.id!==actor)throw Error('denied');
+  const {data:{session}}=await supabase.auth.getSession();
+  if(!host.open||session?.user?.id!==actor)throw Error('denied');
+  const {data,error}=await supabase.rpc(name,args);
+  if(error)throw Error(error.code==='42501'?'denied':error.message);
+  if(!host.open||document.hidden||state.authUser?.id!==actor)throw Error('denied');
+  return data;
+ }
+ const call=name=>(op,squad,payload={})=>rpc(name,{op,squad,payload});
+ const api={call:call('mobile_leader'),
+  members:(op,squad,payload={})=>op==='pair'?rpc('mobile_pair_staff',{squad,target:payload.target??null,pin:payload.pin??null,ticket:payload.ticket??null}):rpc('mobile_member_admin',{op,squad,payload}),templates:call('mobile_templates'),planner:call('mobile_target_planner'),
+  terms:(action,payload={})=>rpc('manage_kudos_terms',{action,payload}),
+  extras:args=>rpc('mobile_extra_challenge',{...args,secret:null}),logout(){}};
+ api.login=()=>api.call('teams',null);
+ const panel=leaderPanel(api,()=>{
+  if(!host.open)return;
+  host.innerHTML='<button class="btn ghost" data-dismiss>Close</button>'+panel.view();
+  host.querySelector('[data-dismiss]').onclick=()=>host.close();panel.bind();host.scrollTop=0;
+ });
+ const hide=()=>{if(document.hidden)host.close()};
+ document.addEventListener('visibilitychange',hide);
+ const subscription=supabase.auth.onAuthStateChange((event,session)=>{
+  if(event==='SIGNED_OUT'||(session&&session.user.id!==actor))host.close();
+ }).data.subscription;
+ host.onclose=()=>{document.removeEventListener('visibilitychange',hide);subscription.unsubscribe();panel.clear();host.remove()};
+ panel.start();
+}
+function browserActivityAllowed(){
+ try{
+  const c=JSON.parse(localStorage.getItem('kudos.manual.choice'));
+  return c?.scope==='manual-v2'&&c.profile===state.profileId&&c.notice===privacyVersion&&rememberedParticipant()===state.profileId;
+ }catch{return false}
+}
+function bindPortal(){
+ paintMap();
+ document.querySelectorAll('[data-open-leader]').forEach(b=>b.onclick=openStaff);
+ const jump=document.querySelector('[data-focus-psf]');
+ if(jump)jump.onclick=()=>{mapMode=0;mapSpoke=+jump.dataset.focusPsf;paintMap();document.querySelector('#member-map').scrollIntoView({block:'center'})};
+ const back=document.querySelector('[data-chart-back]');
+ if(back)back.onclick=()=>history.back();
+ const withdraw=document.querySelector('[data-stop-manual]');
+ if(withdraw)withdraw.onclick=()=>{localStorage.removeItem('kudos.manual.choice');render()};
+}
+
 refresh();

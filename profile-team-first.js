@@ -105,6 +105,7 @@ if (READY) {
 
     if (initialTeamId) populate(initialTeamId, rememberedId);
     teamSelect.addEventListener('change', () => populate(teamSelect.value, ''));
+    wrapper.addEventListener('change',()=>{const box=document.getElementById('participate');if(box)box.checked=false});
   }
 
   function enhanceNewProfileForm() {

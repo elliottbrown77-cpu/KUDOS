@@ -3,3 +3,10 @@
   Content-Disposition: attachment; filename="KUDOS-Display.apk"
   Cache-Control: public, max-age=0, must-revalidate
   X-Content-Type-Options: nosniff
+
+/command.html
+  Cache-Control: private, no-store
+  X-Frame-Options: DENY
+  Content-Security-Policy: default-src 'none'; script-src 'self' https://cdn.jsdelivr.net; style-src 'unsafe-inline'; img-src 'self'; connect-src https://yzrzlexarwgpsqgxbrzn.supabase.co; frame-ancestors 'none'; base-uri 'none'
+/command.js
+  Cache-Control: no-cache

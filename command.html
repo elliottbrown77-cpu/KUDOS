@@ -1,0 +1,77 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer">
+<title>KUDOS · Personnel Warfighting Readiness Dashboard</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f0f4f6;color:#122f44;font:15px/1.45 system-ui}header{color:white;background:linear-gradient(95deg,#0a2439 25%,#103048d9 58%,#15344859),url(./hero-merlin.png) center 41%/cover}
+main,.head{max-width:1230px;margin:auto;padding:0 26px}.head{padding-block:17px 25px}.flex,nav,.brand,.filter,.pair,.pills{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.flex,nav,.pair{justify-content:space-between}.brand{font-size:21px;letter-spacing:1px;font-weight:850}.brand img{width:43px}.preview,.tag,th{font-weight:750;letter-spacing:1.25px;font-size:11px;text-transform:uppercase}.preview{background:#ffe3ae;color:#163349;padding:7px 12px;border-radius:6px}h1,h2,h3,p{margin:0}h1{font-size:clamp(26px,4vw,37px);letter-spacing:-1.2px;margin:14px 0 1px}header p{color:#d3e3eb;font-size:14px}h2{font-size:20px;letter-spacing:-.5px}h3{font-size:16px}button,select{font:inherit;color:inherit;font-weight:650;cursor:pointer;border:1px solid #ccd8e0;border-radius:9px;background:white;padding:9px 13px}button:hover,select:hover{border-color:#087b6a}button:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid #e7a138}nav{margin:18px 0}.pills{background:#dfe8ed;border-radius:10px;padding:4px;gap:0}.pills button{border:none;background:none;padding:7px 15px;font-size:14px}.pills button[aria-pressed=true]{background:#11354e;color:white}.cards,.columns{display:grid;gap:16px;margin-bottom:16px;grid-template-columns:repeat(4,1fr)}.columns{grid-template-columns:1fr 1.1fr}.card,details{border:1px solid #d9e4ea;border-radius:16px;padding:20px;background:white;min-width:0}.cards .card{padding:16px 19px}.num{font-weight:780;font-size:30px;letter-spacing:-1px;line-height:1.4}.tag{color:#536e7d}.sub,small{color:#536b7b;font-size:13px}.up{color:#066b58}.down{color:#91460a}.dark{background:#102f45;color:white;border:none;position:relative}.dark .sub{color:#c2d7e1}.dark svg{display:block;width:100%;max-width:510px;margin:auto}.dark g[role]{cursor:pointer;outline:none}.dark g[role]:focus rect,.dark g[role]:hover rect{stroke:#ffe2a6;stroke-width:2}.key{justify-content:center;font-size:12px;color:#d7e8f0}.line{display:inline-block;width:20px;border-top:3px solid #72e2c0;vertical-align:middle;margin-right:5px}.prior{border-top:2px dashed #d5dbe8}
+#insight h2{font-size:24px;margin:4px 0}.big{font-size:32px;font-weight:800;letter-spacing:-1px;color:#126b5d}.track{background:#e3edef;border-radius:5px;height:7px;overflow:hidden;margin:6px 0 0}.track i{height:100%;display:block;background:#218979;border-radius:5px}.metric{margin:12px 0}.metric .pair{font-size:14px}.advice{border-left:4px solid #d4a256;background:#fff5df;border-radius:8px;padding:12px 14px;margin:17px 0 0;font-size:14px}.advice b{display:block;margin-bottom:4px}.history{display:flex;gap:10px;margin:13px 0 19px}.history button{flex:1;padding:6px 0;min-width:0;color:#18384d;font-size:13px;border-color:transparent}.history button[aria-pressed=true]{background:#eef7f5;border-color:#16826d}.history b{display:block}.history span{height:44px;display:flex;align-items:end;justify-content:center}.history i{display:block;background:#98c9c0;width:55%;border-radius:4px 4px 0 0}.history [aria-pressed=true] i{background:#147868}.scroll{overflow:auto}table{width:100%;border-spacing:4px;min-width:860px;table-layout:fixed}th{font-size:11px;letter-spacing:0;text-transform:none;color:#465f70;padding:7px 0}td{text-align:center}td button{border:1px solid transparent;width:100%;min-height:40px;padding:6px 3px;font-size:14px;border-radius:6px}td button[aria-pressed=true]{border-color:#102f45;box-shadow:inset 0 0 0 1px #102f45}td:first-child,th:first-child{position:sticky;left:0;background:white}td:first-child button{background:#edf2f6}section{margin-bottom:16px}.follow{display:grid;grid-template-columns:repeat(3,1fr);gap:22px;margin-top:16px}.follow article{padding:13px;background:#f2f6f7;border-radius:10px}.follow p,details p{font-size:14px;margin-top:8px}summary{font-weight:700;cursor:pointer}footer{margin:18px 0 40px}a{color:#096859}#insight{scroll-margin-top:10px}
+@media(max-width:900px){.columns,.follow{grid-template-columns:1fr}.cards{grid-template-columns:1fr 1fr}main,.head{padding-inline:13px}.card,.cards .card{padding:13px}.cards,.columns{gap:10px}.tag{font-size:10px}.num{font-size:26px}nav{gap:8px}.filter{gap:5px}select,button{font-size:13px;padding:10px}.dark{padding-inline:7px}.dark>.flex{padding-inline:7px}.history{gap:4px}.key{gap:8px}.preview{font-size:10px}}
+@media print{header,.dark,td button{print-color-adjust:exact}.scroll{overflow:visible}table{min-width:0}.columns,.follow,.cards{break-inside:avoid}.columns{grid-template-columns:1fr 1fr}.follow{grid-template-columns:repeat(3,1fr)}.cards{grid-template-columns:repeat(4,1fr)}nav button#print{display:none}body{zoom:.78}}
+#present{background:#105948;color:white;border-color:#105948}
+body:has(#brief[open]){overflow:hidden}
+#brief{padding:0;border:none;margin:0;width:100vw;height:100dvh;max-width:none;max-height:none;overflow:hidden;background:#091f30;color:white}
+#deck{position:absolute;top:50%;left:50%;width:1440px;height:810px;transform:translate(-50%,-50%) scale(var(--fit,1));display:grid;grid-template-rows:90px 1fr 68px;padding:0 35px;background:#0b263b}
+#deck .brand{font-size:25px}
+#deck .brand span{font-weight:550;letter-spacing:0;color:#d1e6ed;border-left:1px solid #568096;padding-left:18px;margin-left:8px}
+#deck .preview{font-size:15px}
+#deck .context{font-size:21px;color:#c9e0e6}
+#deck .tag{font-size:15px;color:#536b7b}
+#deck .cards{grid-template-columns:repeat(4,1fr);gap:14px;margin:0 0 14px}
+#deck .cards .card{padding:12px 20px}
+#deck .num{font-size:35px;line-height:1.15}
+#deck .sub,#deck .key{font-size:17px}
+#deck .card{color:#122f44}
+#deck .dark{color:white;background:#153850;padding:11px 12px}
+#deck .dark svg{max-width:629px}
+#deck .columns{grid-template-columns:1fr 1fr;gap:15px;height:526px;margin:0}
+#deck h2{font-size:28px;letter-spacing:-.6px}
+#deck .metric{margin:9px 0}
+#deck .metric .pair{font-size:19px}
+#deck .track{height:6px;margin-top:2px}
+#deck .advice{font-size:19px;margin-top:14px}
+#deck .briefing{display:flex;flex-direction:column;justify-content:center;padding:18px 24px}
+#deck .briefing .big{font-size:40px}
+#deck .briefing .tag{margin-top:10px}
+#deck .fullcard{height:650px;padding:24px}
+#deck table{min-width:0;border-spacing:6px}
+#deck th{font-size:16px}
+#deck td,#deck td button{font-size:20px;font-weight:700;min-height:44px;padding:4px 3px}
+#deck .follow{grid-template-columns:repeat(3,1fr);margin:28px 0}
+#deck article{padding:25px}
+#deck h3{font-size:25px}
+#deck article p,#deck .fullcard .sub{font-size:21px}
+#deck .toolbar{color:#c9dee6;font-size:17px}
+#deck .toolbar button{background:#173f58;border-color:#517286;color:white;font-size:17px}
+#deck .toolbar button[aria-pressed=true]{background:#ffe1a5;color:#102f45}
+#deck .toolbar button:hover{border-color:#ffe1a5}
+#deck .toolbar button:focus-visible{outline:3px solid #ffe1a5}
+#deck .brief-metrics.many{display:grid;grid-template-columns:1fr 1fr;gap:0 28px}
+#deck .brief-metrics.many .metric{margin:6px 0}
+#deck .briefing .pair h2{font-size:26px}
+#deck .columns{grid-template-rows:526px}
+#deck td{padding:0;min-height:0}#deck th{line-height:1.2;padding:5px 0}#deck .fullcard{padding:18px 24px}
+#deck>.flex:first-child{flex-wrap:nowrap}
+#deck .brand{flex-wrap:nowrap;flex-shrink:0}
+#deck .brand span{max-width:340px;font-size:22px;line-height:1.15;text-wrap:balance}
+#deck #when{min-width:0}
+#deck .preview{flex-shrink:0}
+header h1{text-wrap:balance}
+
+[hidden]{display:none!important}#gate{max-width:610px;margin:40px auto}#deck table button{overflow-wrap:anywhere}#deck td:first-child button{font-size:15px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}#deck #when{max-width:740px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#deck .briefing .tag{overflow-wrap:anywhere}
+</style>
+<header><div class="head"><div class="flex"><div class="brand"><img alt="" src="./kudos-header.svg">KUDOS</div><div class="preview">Restricted</div></div>
+<h1>Personnel Warfighting Readiness Dashboard</h1><p id="range"></p></div></header>
+<main><section id="gate" class="card"><h2>Dashboard access</h2><p id="status" role="status">Checking your session…</p><br><div class="flex"><a href="./">Return to KUDOS</a><button id="retry">Retry</button></div></section><div id="dashboard" hidden><nav><a href="./">‹ Portal</a><button id="check">Refresh</button><div class="filter"><select id="scope" aria-label="Team"></select><select id="week" aria-label="Reporting week"></select></div><div class="pills"><button id="weekly">Week</button><button id="term">Term to date</button></div><div class="filter"><button id="print">Print brief</button><button id="present">Present ⛶</button></div></nav>
+<div class="cards" id="kpi"></div>
+<div class="columns" id="profile"><div class="card dark"><div class="flex"><h2>Performance factors</h2><span class="sub">Select a spoke</span></div><div id="plot"></div><div id="key" class="flex key"></div></div>
+<div class="card" aria-live="polite" id="insight"></div></div>
+<section class="card"><div class="flex"><h2>Team comparison</h2><button id="reset">All teams</button></div>
+<p class="sub" id="explain"></p><div class="scroll" id="matrix"></div></section>
+<section class="card"><h2>Briefing actions</h2><p class="sub">Whole unit across all eight teams · No report details</p><div class="follow" id="actions"></div></section>
+<details><summary>How to read these figures</summary>
+<p>Access and figures refresh every five minutes while visible. Participation counts members with a logged contribution. Winter uses current membership. Dated membership applies where available.</p><p>Progress is capped at the team target. Each linked challenge and each team has equal weight. Groups below five members and non-zero counts below five are withheld. A factor needs all its linked results. The dashed line shows elapsed time.</p><p>These figures reflect participation in challenges. They cannot establish personal fitness, fatigue, stress, safety or operational readiness. Keep participation voluntary. Use the authorised safety reporting route for hazards.</p></details>
+<footer class="sub">Challenge progress cannot establish fitness for duty. · Restricted dashboard</footer></div></main>
+<dialog id="brief" aria-label="Personnel Warfighting Readiness Dashboard presentation"><div id="deck">
+<div class="flex"><div class="brand"><img alt="" src="./kudos-header.svg">KUDOS <span>Personnel Warfighting Readiness Dashboard</span></div><div id="when" class="context"></div><div class="preview">Restricted</div></div>
+<div id="slide"></div>
+<div class="flex toolbar"><div class="filter"><button data-slide="0">Overview</button><button data-slide="1">Teams</button><button data-slide="2">Follow-up</button></div><span>← → Change slide &nbsp; · &nbsp; Esc to exit</span><div class="filter"><button id="auto" aria-pressed="false">Auto · 20s</button><button id="exit">Exit</button></div></div></div></dialog>
+<script src="./config.js"></script><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="./command.js"></script></html>
