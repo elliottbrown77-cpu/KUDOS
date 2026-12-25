@@ -82,7 +82,7 @@ function seedDemo(){
     profiles: [
       {id:'PROF-00001',name:'Paul Rendle',team_id:'team-1',role:'user',active:true},
       {id:'PROF-00002',name:'Jay Partington',team_id:'team-5',role:'user',active:true},
-      {id:'PROF-00003',name:'Performance Rep',team_id:'team-1',role:'rep',active:true}
+      {id:'PROF-00003',name:'Team leader',team_id:'team-1',role:'rep',active:true}
     ],
     challenges: [
       {id:'CH-00001',code:'CH-00001',team_id:'team-1',title:'Lift Together',description:'Bench, squat or lift the combined weight as a team.',target:105000,unit:'kg',source_type:'progress',start_date:start,end_date:end,active:true,psfs:['Physical Conditioning','Motivation','Personal Resilience']},
@@ -320,7 +320,7 @@ async function refresh(){
     const owner=state.profileId,snapshot=state.data;
     const followups=owner?await loadContributorFollowups(owner):[];
     if(owner!==state.profileId||snapshot!==state.data)return;
-    snapshot.contributionFollowups=followups;
+    snapshot.contributionFollowups=followups;snapshot.psfOwner=owner;
     render();
 
     // Full-screen reports can keep running if the saved profile is retired.
@@ -676,7 +676,7 @@ function header(){
   ${staffAvailable()?staffButton():''}<button class="profile-chip" data-action="profile"><div>${esc(p?.name||'Select profile')}</div><span>${esc(p?teamName(p.team_id):'')}${rank?` • ${esc(rank.tag)}`:''}</span></button></header>`;
 }
 function nav(){
-  const items=[['home','⌂','Home'],['challenges','◎','Challenges'],['log','＋','Log'],['progress','↗','Progress'],['reports','▥','Reports'],['safetylog','⚠','Safety Log'],['contribute','★','Contribute'],['rep','⚙','Admin/ Rep']];
+  const items=[['home','⌂','Home'],['challenges','◎','Challenges'],['log','＋','Log'],['progress','↗','Progress'],['reports','▥','Reports'],['safetylog','⚠','Safety Log'],['contribute','★','Contribute'],['rep','⚙','Leader / Admin']];
   // Workspace Admins get a direct, always-visible route to the Thursday briefing.
   // It is a normal link, so it works in mobile PWAs as well as desktop browsers.
   const weeklyEnabled=state.mode==='supabase' && Boolean(state.authUser)
@@ -1188,7 +1188,7 @@ function reportsDashboard(){
       <strong>${leader?esc(leader.name):'No leader yet'}</strong>
       <span>${leader?`${fmt(leader.points)} · `:''}${metric}</span></section>`).join('')}</div>
     <div class="dashboard-grid">${leaderboards.slice(0,3).join('')}
-      ${dashboardChart('Team standings','Official KUDOS points this term.',teams,[{name:'KUDOS',values:overall}])}
+      ${portalStandings(teams,null)}
       ${leaderboards.slice(3).join('')}
       ${dashboardChart('Innovation ideas by team','Total ideas in the current KUDOS scoring period.',teams,[{name:'Ideas',values:innovations}])}
     </div>
@@ -1502,10 +1502,10 @@ function adminModerationView(){
 
 function repView(){
   const team=state.mode==='demo' ? (currentProfile()?.team_id||state.teamFilter) : adminTeamId(); const cs=activeTeamChallenges(team); const cov=psfCoverage(team);
-  if(state.mode==='supabase' && !state.authUser) return `<div class="section-title"><h2>Performance Representative / Admin</h2></div><div class="card"><h3>Administrator sign in</h3><p class="challenge-desc">Ordinary users do not need an account. Performance Representatives and KUDOS administrators sign in here.</p><button class="btn navy" data-action="adminLogin">Sign in</button></div>`;
-  if(state.mode==='supabase' && state.authUser && !state.appUser) return `<div class="section-title"><h2>Performance Representative / Admin</h2></div><div class="notice">You are signed in, but this account has not yet been granted a KUDOS administrator or Performance Representative role.</div><div class="actions"><button class="btn ghost" data-action="adminLogout">Sign out</button></div>`;
-  if(state.mode==='demo' && !['rep','admin'].includes(currentProfile()?.role)) return `<div class="section-title"><h2>Performance Representative</h2></div><div class="notice">This screen is reserved for Performance Representatives and KUDOS administrators.</div>`;
-  return `<div class="section-title"><h2>Performance Representative / Admin</h2><p>${esc(teamName(team))}${state.mode==='supabase'&&state.appUser?` • ${esc(state.appUser.role.toUpperCase())}`:''}</p></div>${state.mode==='supabase'?`<div class="actions" style="margin-bottom:14px"><button class="btn ghost" data-action="adminLogout">Sign out admin</button></div>`:''}<div class="grid two"><div class="card"><h3 style="margin-top:0">Portfolio health</h3><div class="kpi-list"><div class="kpi"><b>${cs.length}</b><span>Active challenges</span></div><div class="kpi"><b>${cov.count}/9</b><span>PSFs covered</span></div><div class="kpi"><b>${pct(teamAverage(team))}</b><span>Average complete</span></div><div class="kpi"><b>${fmt(teamScore(team))}</b><span>Team KUDOS</span></div></div><div class="coverage" style="margin-top:14px"><span style="width:${cov.count/9*100}%"></span></div></div><div class="card"><h3 style="margin-top:0">Term challenge portfolio</h3><p class="challenge-desc">Create 5–7 simple, measurable challenges. Across the portfolio cover all nine Performance Shaping Factors.</p><button class="btn navy" data-action="newChallenge">Create challenge</button></div></div>
+  if(state.mode==='supabase' && !state.authUser) return `<div class="section-title"><h2>Team leader / Admin</h2></div><div class="card"><h3>Administrator sign in</h3><p class="challenge-desc">Ordinary users do not need an account. Team leaders and KUDOS administrators sign in here.</p><button class="btn navy" data-action="adminLogin">Sign in</button></div>`;
+  if(state.mode==='supabase' && state.authUser && !state.appUser) return `<div class="section-title"><h2>Team leader / Admin</h2></div><div class="notice">You are signed in, but this account has not yet been granted a KUDOS administrator or Team leader role.</div><div class="actions"><button class="btn ghost" data-action="adminLogout">Sign out</button></div>`;
+  if(state.mode==='demo' && !['rep','admin'].includes(currentProfile()?.role)) return `<div class="section-title"><h2>Team leader</h2></div><div class="notice">This screen is reserved for Team leaders and KUDOS administrators.</div>`;
+  return `<div class="section-title"><h2>Team leader / Admin</h2><p>${esc(teamName(team))}${state.mode==='supabase'&&state.appUser?` • ${esc(state.appUser.role.toUpperCase())}`:''}</p></div>${state.mode==='supabase'?`<div class="actions" style="margin-bottom:14px"><button class="btn ghost" data-action="adminLogout">Sign out admin</button></div>`:''}<div class="grid two"><div class="card"><h3 style="margin-top:0">Portfolio health</h3><div class="kpi-list"><div class="kpi"><b>${cs.length}</b><span>Active challenges</span></div><div class="kpi"><b>${cov.count}/9</b><span>PSFs covered</span></div><div class="kpi"><b>${pct(teamAverage(team))}</b><span>Average complete</span></div><div class="kpi"><b>${fmt(teamScore(team))}</b><span>Team KUDOS</span></div></div><div class="coverage" style="margin-top:14px"><span style="width:${cov.count/9*100}%"></span></div></div><div class="card"><h3 style="margin-top:0">Term challenge portfolio</h3><p class="challenge-desc">Create 5–7 simple, measurable challenges. Across the portfolio cover all nine Performance Shaping Factors.</p><button class="btn navy" data-action="newChallenge">Create challenge</button></div></div>
   <div class="section-title"><h2>PSF coverage</h2><p>${cov.count===9?'All nine covered':'Close the remaining gaps before launch'}</p></div><div class="psf-grid">${PSFS.map(x=>`<div class="psf ${cov.covered.has(x)?'on':''}"><span>${cov.covered.has(x)?'✓':'○'}</span>${esc(x)}</div>`).join('')}</div>
   <div class="section-title"><h2>Challenges</h2></div><div class="table-wrap"><table><thead><tr><th>Challenge</th><th>Target</th><th>Actual</th><th>Complete</th><th>PSFs</th></tr></thead><tbody>${cs.map(c=>{const s=challengeStats(c);return `<tr><td>${esc(c.title)}</td><td>${fmt(c.target)} ${esc(c.unit)}</td><td>${fmt(s.actual)}</td><td>${pct(s.completion)}</td><td>${(c.psfs||[]).map(esc).join(', ')}</td></tr>`}).join('')}</tbody></table></div>
   ${adminModerationView()}`;
@@ -1609,7 +1609,7 @@ function specialModal(type,directory=null){
 }
 
 function adminLoginModal(){
-  return `<div class="modal-backdrop" id="modal"><div class="modal"><h2>Admin / Performance Rep sign in</h2><form id="adminLoginForm"><div class="field"><label>Email</label><input name="email" type="email" autocomplete="email" required></div><div class="field"><label>Password</label><input name="password" type="password" autocomplete="current-password" required></div><button class="btn primary" type="submit">Sign in</button></form></div></div>`;
+  return `<div class="modal-backdrop" id="modal"><div class="modal"><h2>Admin / Team leader sign in</h2><form id="adminLoginForm"><div class="field"><label>Email</label><input name="email" type="email" autocomplete="email" required></div><div class="field"><label>Password</label><input name="password" type="password" autocomplete="current-password" required></div><button class="btn primary" type="submit">Sign in</button></form></div></div>`;
 }
 async function submitAdminLogin(fd){
   const email=String(fd.get('email')||'').trim();
@@ -2053,7 +2053,179 @@ document.addEventListener('visibilitychange',()=>{
 });
 window.setInterval(refreshVisibleReports,15000);
 if('serviceWorker' in navigator) navigator.serviceWorker.register('./service-worker.js?v=static-only-v20-20261106', {updateViaCache:'none'}).catch(()=>{});
-const reviewCatalogue={"activities": [{"title": "Walk Together", "activity": "steps", "unit": "steps", "factors": ["Physical Conditioning", "Fatigue", "Stress", "Time Pressure"]}, {"title": "Run Together", "activity": "run", "unit": "km", "factors": ["Physical Conditioning", "Fatigue", "Stress", "Time Pressure"]}, {"title": "Cycle Together", "activity": "cycle", "unit": "km", "factors": ["Physical Conditioning", "Fatigue", "Stress", "Time Pressure"]}, {"title": "Row Together", "activity": "row", "unit": "km", "factors": ["Physical Conditioning", "Fatigue", "Stress", "Time Pressure"]}, {"title": "Lift Together", "activity": "strength", "unit": "kg", "factors": ["Physical Conditioning", "Fatigue", "Stress", "Time Pressure"]}, {"title": "Reset together", "activity": "pauses", "unit": "pauses", "factors": ["Stress", "Time Pressure", "Fatigue", "Cognitive Workload"]}, {"title": "Learn & Share", "activity": "shares", "unit": "shares", "factors": ["Cognitive Workload", "Motivation"]}, {"title": "Recovery Nights", "activity": "sleep", "unit": "nights", "factors": ["Fatigue"]}, {"title": "Burn Together", "activity": "burn", "factors": ["Physical Conditioning", "Motivation"]}, {"title": "Workout Minutes", "activity": "workouts", "unit": "minutes", "factors": ["Physical Conditioning", "Fatigue", "Stress", "Time Pressure"], "includes": ["Team sports", "Strength training", "Other recorded exercise"]}], "connected": true, "combinedEnvironment": true};
+const kudosPsf=(()=>{
+// A qualifying night adds 4% to Physical and Stress, up to five nights a week.
+// It tops up the other measures without lowering any of them. Fatigue keeps its larger share.
+const nights={name:'Recovery Nights',share:20,measures:{sleep:[5,1]}};
+// Inputs are reconciled daily amounts, after source overlap removal.
+// Weekly targets and the daily ceilings can differ between measures.
+const readiness=[
+ {name:'Steps',share:20,measures:{steps:[35000,7000]}},
+ {name:'Calories',share:10,measures:{energy_points:[49,10]}},
+ nights,
+ {name:'Exercise',share:50,flexible:true,measures:{run:[5,5/3],cycle:[20,20/3],row:[2,2/3],strength:[30000,10000],workouts:[150,50]}}
+];
+const exercise=readiness.find(g=>g.name==='Exercise').measures;
+// Given is the net daily count of unique recipients after undo.
+const motivation=[
+ {name:'Give recognition',share:40,maximum:60,measures:{recognition:[2,1]}},
+ {name:'Learn or share',share:40,maximum:60,measures:{shares:[2,1]}},
+ {name:'Give KUDOS',share:20,measures:{sent:[10,5]}}
+];
+// Pauses and exercise can each earn up to 60. Steps and nights add up to 20 each.
+const stress=[
+ {name:'Reset Together',share:30,maximum:60,atTarget:60,measures:{pauses:[3,1]}},
+ {name:'Exercise',share:30,maximum:60,atTarget:60,measures:{workouts:[150,50],...exercise}},
+ readiness[0],
+ nights
+];
+// Sleep is counted in qualifying nights, not hours.
+const fatigue=[
+ {name:'Recovery Nights',share:50,maximum:80,atTarget:80,measures:{sleep:[5,1]}},
+ {name:'Reset Together',share:20,maximum:30,atTarget:30,measures:stress[0].measures},
+ readiness[0],
+ {name:'Exercise',share:10,maximum:20,atTarget:20,measures:stress[1].measures}
+];
+function spokeWeek(days,groups=readiness){
+ if(!Array.isArray(days)||days.length!==7||Math.abs(groups.reduce((s,g)=>s+g.share,0)-100)>1e-8)throw Error('Expected one week and 100% of allocations');
+ const parts=groups.map(({name,share,maximum=share,atTarget=share,measures})=>{
+  if(!Object.keys(measures).length||share<=0)throw Error('Missing challenge or allocation');
+  const daily=days.map(day=>Math.max(...Object.entries(measures).map(([key,[target,limit]])=>{
+   const v=day[key]??0;
+   if(![target,limit,v].every(Number.isFinite)||v<0||target<=0||limit<=0||limit*7<target)throw Error('Check targets and amounts');
+   return Math.min(v,limit)/target;
+  })));
+  // Use the strongest measure each day so distance and duration cannot credit the same workout twice.
+  const progress=daily.reduce((s,n)=>s+n,0);
+  return {name,share:maximum,daily,value:Math.min(maximum,progress*atTarget)};
+ });
+ const flex=groups.findIndex(g=>g.flexible);
+ if(flex!==-1){
+  const exercise=parts[flex];
+  const remaining=100-parts.reduce((sum,p,i)=>sum+(i===flex?0:p.value),0);
+  exercise.share=remaining;
+  exercise.value=Math.min(remaining,100*exercise.daily.reduce((a,b)=>a+b,0));
+ }
+ return {parts,value:Math.min(100,parts.reduce((s,p)=>s+p.value,0))};
+}
+// One reconciled entry per UK calendar day. Never modify submission counts.
+function environmentProgress(weeks){
+ let days=0,reports=0;
+ for(const week of weeks){
+  if(!Array.isArray(week)||week.length!==7)throw Error('Expected seven calendar days');
+  for(const day of week){
+   const counts=[day.innovation??0,day.safety??0];
+   if(counts.some(n=>!Number.isSafeInteger(n)||n<0))throw Error('Invalid contribution count');
+   reports+=counts[0]+counts[1];
+   if(counts.some(n=>n>0))days++;
+  }
+ }
+ const credited=Math.min(3,days);
+ return {reports,days,credited,value:100*credited/3};
+}
+function spokeTerm(weeks,plan=readiness){
+ if(!weeks.length)throw Error('Missing weeks');
+ if(plan.period==='term')return environmentProgress(weeks).value;
+ return weeks.reduce((s,week)=>s+spokeWeek(week,plan).value,0)/weeks.length;
+}
+const cognitive=[
+ {name:'Learn or share',share:60,maximum:100,atTarget:100,measures:{shares:[3,1]}},
+ {name:'Reset Together',share:40,maximum:60,atTarget:60,measures:{pauses:[3,1]}}
+];
+function personalSpokes(){
+ return {'Physical Conditioning':readiness,Motivation:motivation,Stress:stress,Fatigue:fatigue,
+  'Environment & Equipment':{period:'term'},'Cognitive Workload':cognitive};
+}
+function scorePersonalWeek(days,plan,previousWeeks=[]){
+ return Object.fromEntries(Object.entries(plan).map(([name,groups])=>[
+  name,groups.period==='term'?spokeTerm([...previousWeeks,days],groups):spokeWeek(days,groups).value
+ ]));
+}
+
+// Bundled with scoring/spoke-limits.mjs in both clients. Dates are UK date keys.
+const stamp=k=>/^\d{4}-\d\d-\d\d$/.test(k)?Date.parse(k+'T00:00:00Z'):NaN;
+function compute({start,end,day,days={},giving,energy}){
+ const first=stamp(start),last=stamp(end),now=stamp(day),ms=86400000;
+ if(!(first<=now&&first<=last&&last-first<730*ms))return null;
+ // Match the server's seven-day windows, including the Saturday-start Winter Pilot.
+ const weeks=Array.from({length:1+Math.floor((last-first)/(7*ms))},(_,i)=>
+  Array.from({length:7},(_,j)=>{
+   const t=first+(7*i+j)*ms;
+   return t<first||t>last||t>now?{}:days[new Date(t).toISOString().slice(0,10)]||{};
+  }));
+ const index=Math.floor((Math.min(now,last)-first)/(7*ms));
+ const result={week:{},term:{}};
+ for(const [name,groups] of Object.entries(personalSpokes())){
+  if(groups.period==='term'){
+   const {value,credited}=environmentProgress(weeks);
+   result.week[name]=result.term[name]={value:value/100,detail:credited+' / 3 days this term · Improvement or safety issue'};
+   continue;
+  }
+  const scores=weeks.map(w=>spokeWeek(w,groups));
+  for(const period of ['week','term']){
+   const list=period==='week'?[scores[index]]:scores;
+   const mean=f=>list.reduce((n,x)=>n+f(x),0)/list.length;
+   const detail=(mean(x=>x.parts.reduce((n,p)=>n+p.value,0))>100.000001?'Before cap · ':'')+groups.map((g,i)=>g.name+' '+Number(mean(x=>x.parts[i].value).toFixed(1))+'%').join(' · ');
+   const value=mean(x=>x.value)/100;
+   result[period][name]={value:value>=1-1e-10?1:value,detail,giving,energy};
+  }
+ }
+ return result;
+}
+function attach(data,local=null){
+ const p=data?.performance;
+ if(!p?.psfInput)return;
+ const source=p.psfInput;
+ const scores=compute(local?{...source,days:local.days,energy:'private'}:source);
+ if(!scores)return;
+ for(const k of ['week','term']){
+  const physical=scores[k]['Physical Conditioning'];
+  if(local)physical.privateHint=local.hint;
+ }
+ p.contributions??={};
+ p.contributions.personalPSF=scores.term;
+ for(const k of ['week','term']){
+  const view=p.dailyPlan?.[k];
+  if(view){
+   view.contributions??={recognition:0,innovation:0,safety:0};
+   view.contributions.personalPSF=scores[k];
+  }
+ }
+}
+// Only personal progress uses these daily and weekly limits.
+function rules(name,{giving,energy,privateHint}={}){
+ const groups=personalSpokes()[name];
+ if(!groups)return '';
+ const term=groups.period==='term';
+ const row=(label,text,limit)=>`<div class="psf-rule"><span><b>${label}</b>${text}</span><strong>${limit}</strong></div>`;
+ const pct=n=>Math.abs(n-100/3)<1e-6?'33⅓%':Math.abs(n-20/3)<1e-6?'6⅔%':Number(n.toFixed(2))+'%';
+ const lines=term?row('Suggest an improvement or log a safety issue','Either counts once a day. Three separate days complete this factor.','33⅓% / day'):
+ groups.map(g=>{
+  const [key,[target,limit]]=Object.entries(g.measures)[0];
+  const max=g.flexible?100:g.maximum??g.share;
+  const daily=pct((g.flexible?100:g.atTarget??g.share)*limit/target);
+  const text={
+   steps:'Up to 7,000 steps a day · 35,000 a week',
+   energy_points:energy==='private'?privateHint:energy===false?'Unavailable this term. Active calories still count for Burn Together.':'10 Burn points a day max · 49 a week. One point is 240 total kcal for women or 300 for men.',
+   recognition:daily+' once a day for recognising someone',
+   shares:daily+' once a day for learning or sharing a skill',
+   sent:giving===false?'Unavailable here. Recognition and learning can still complete this factor.':'2% per different person each day · up to 5 people a day. Undo removes credit.',
+   pauses:daily+' once a day for a qualifying Pause of at least 3 minutes',
+   sleep:daily+' per night of at least 7 hours · up to 5 nights'
+  }[key]||'Up to '+daily+' a day. Only your strongest exercise measure counts each day.';
+  const unavailable=key==='sent'&&giving===false||key==='energy_points'&&energy===false;
+  return row(key==='energy_points'&&energy==='private'?'Total calories':g.name,text,unavailable?'—':pct(max));
+ }).join('');
+ const exercise=!term&&groups.some(g=>g.measures.workouts);
+ return `<div class="psf-rules"><div class="psf-rule-title">${term?'How to reach 100% this term':'Weekly limits · 100% combined'}</div>${lines}
+ ${exercise?'<p>Full exercise credit for the week takes 5 km running, 20 km cycling, 2 km rowing, '+readiness.find(g=>g.flexible).measures.strength[0].toLocaleString('en-GB')+' kg lifted or 150 workout minutes. Up to '+readiness.find(g=>g.flexible).measures.strength[1].toLocaleString('en-GB')+' kg a day towards this factor.</p>':''}
+ ${term?'<p>Keep reporting every issue. Only progress is capped.</p>':'<p>Term progress averages all weeks. These limits only affect My PSF.</p>'}</div>`;
+}
+return {compute,attach,rules};
+
+})();
+
+const reviewCatalogue={"activities": [{"title": "Walk Together", "activity": "steps", "unit": "steps", "factors": ["Physical Conditioning", "Fatigue", "Stress"]}, {"title": "Run Together", "activity": "run", "unit": "km", "factors": ["Physical Conditioning", "Fatigue", "Stress"]}, {"title": "Cycle Together", "activity": "cycle", "unit": "km", "factors": ["Physical Conditioning", "Fatigue", "Stress"]}, {"title": "Row Together", "activity": "row", "unit": "km", "factors": ["Physical Conditioning", "Fatigue", "Stress"]}, {"title": "Lift Together", "activity": "strength", "unit": "kg", "factors": ["Physical Conditioning", "Fatigue", "Stress"]}, {"title": "Reset together", "activity": "pauses", "unit": "pauses", "factors": ["Stress", "Fatigue", "Cognitive Workload"]}, {"title": "Learn & Share", "activity": "shares", "unit": "shares", "factors": ["Cognitive Workload", "Motivation"]}, {"title": "Recovery Nights", "activity": "sleep", "unit": "nights", "factors": ["Fatigue", "Physical Conditioning", "Stress"]}, {"title": "Burn Together", "activity": "burn", "factors": ["Physical Conditioning"]}, {"title": "Workout Minutes", "activity": "workouts", "unit": "minutes", "factors": ["Physical Conditioning", "Fatigue", "Stress"], "includes": ["Team sports", "Strength training", "Other recorded exercise"]}], "connected": true, "combinedEnvironment": true};
 const contributionFactors=[
  {"key":"recognition","title":"Recognition given","factors":["Motivation","Personal Resilience"]},
  {"key":"innovation","title":"Innovation","factors":["Environment","Tooling & Equipment","Motivation"]},
@@ -2063,10 +2235,7 @@ const contributionFactors=[
 // The catalogue supplies draft wording only. Staff still review and save through the normal editor.
 const factorIdeas=new Map([
  ['Cognitive Workload',['Learn & Share','Learn a new skill or share a skill with others. Either counts.','shares']],
- ['Environment',['Better workspace','Identify and address a distraction or improve your shared work area. Log one improvement per day.','improvements']],
  ['Stress',['Reset together','Take a deliberate pause to reset or check in with a teammate. Log one pause per day, without personal details.','pauses']],
- ['Time Pressure',['Plan ahead','Agree priorities and identify a time constraint before starting work. Log one planning session per day.','plans']],
- ['Tooling & Equipment',['Ready to work','Review the tools needed for a task with a colleague. Log one preparation check per day.','checks']],
  ['Motivation',['Learn & Share','Learn a new skill or share a skill with others. Either counts.','shares']],
  ['Personal Resilience',['Learn and adapt','Reflect on one thing to repeat or change next time. Count one reflection per day.','reflections']],
  ['Physical Conditioning',['Move together','Take a movement break that works for you. Count one break per day.','breaks']],
@@ -2075,7 +2244,8 @@ const factorIdeas=new Map([
 function factorCoverage(data){
  if(!data.factors?.length||!data.term)return '';
  const ids=new Set(data.goals.filter(c=>c.active&&c.end>=data.day&&c.start<=data.term.end).flatMap(c=>[c.psf,...(c.extras||[])]));
- const visible=data.factors.filter(visibleFactor);
+ // Workplace coverage comes from contributions, not standalone targets.
+ const visible=data.factors.filter(f=>visibleFactor(f)&&!['Environment','Tooling & Equipment','Equipment','Environment & Equipment'].includes(f.name));
  const gaps=visible.filter(f=>!ids.has(f.id));
  const ready=data.term.end>=data.day&&data.members>0;
  return `<details class="my-box factor-coverage"><summary>Factor coverage · ${visible.length-gaps.length}/${visible.length}</summary>
@@ -2138,8 +2308,27 @@ const connectedGoals=typeof reviewCatalogue!=='undefined'&&reviewCatalogue.conne
 const combinedWorkplace=typeof reviewCatalogue!=='undefined'&&reviewCatalogue.combinedEnvironment===true;
 const spokeLabels=[
  ['Physical','Conditioning'],['Motivation'],['Stress'],['Fatigue'],
- ...(combinedWorkplace?[['Environment','& Equipment'],['Time','Pressure']]:[['Environment'],['Time','Pressure'],['Equipment']]),['Cognitive','Workload']
+ ...(combinedWorkplace?[['Environment','& Equipment']]:[['Environment'],['Time','Pressure'],['Equipment']]),['Cognitive','Workload']
 ];
+// Weekly counts arrive under the portal's original factor names. Show the Home factors.
+function currentFactorName(name){
+ if(!combinedWorkplace)return name;
+ return name==='Time Pressure'?'Stress':['Tooling & Equipment','Equipment','Environment'].includes(name)?'Environment & Equipment':name;
+}
+function homeFactors(list){
+ const shown=(list||[]).filter(visibleFactor);
+ if(!combinedWorkplace)return shown;
+ const merged=new Map();
+ for(const f of shown){
+  const name=currentFactorName(f.name),seen=merged.get(name);
+  // One pause counts for both Stress and Time Pressure, so never add those together.
+  // Environment and Equipment come from different entries, so they do add up.
+  const actions=!seen?f.actions:name==='Stress'?Math.max(seen.actions,f.actions):seen.actions+f.actions;
+  merged.set(name,{...f,name,actions});
+ }
+ const order=spokeLabels.map(lines=>lines.join(' ')),place=f=>(order.indexOf(f.name)+1)||order.length+1;
+ return [...merged.values()].sort((a,b)=>place(a)-place(b));
+}
 function factorScores(goals,counts){
  return spokeLabels.map(lines=>{
   const name=lines.join(' ');
@@ -2151,13 +2340,15 @@ function factorScores(goals,counts){
   const extra=counts?.basis>0?(connectedGoals?contributionFactors.map(c=>connectedMeasure(c)):combinedWorkplace?reviewCatalogue.contributions:counts.simplified===true?[{"key": "recognition", "title": "Recognition", "factors": ["Motivation"]}, {"key": "innovation", "title": "Innovation", "factors": ["Environment", "Equipment"]}, {"key": "safety", "title": "Flight Safety", "factors": ["Environment", "Equipment"]}]:contributionFactors).filter(x=>x.factors.some(f=>factorLabel(f)===name)&&counts[x.key]>0).map(x=>({title:x.title,count:counts[x.key]})):[];
   const bonus=extra.length?extra.reduce((n,x)=>n+x.count,0)/counts.basis:0;
   const base=links.length?links.reduce((n,c)=>n+c.ratio,0)/links.length:null;
+  const calibrated=counts?.personalPSF?.[name];
+  if(calibrated)return {name,lines,links,extra:[],...calibrated};
   return {name,lines,links,extra,value:base===null?(counts?.simplified===true&&['Environment','Equipment','Environment & Equipment'].includes(name)&&counts.basis>0?Math.min(1,bonus):null):Math.min(1,base+bonus)};
  });
 }
 const spokePct=v=>v===null?'—':v===1?'100%':Math.min(99,Math.round(v*100))+'%';
 const mapModes=['My PSF','My goal','My team',...(combinedWorkplace?['Team goal']:[])];
 function chartSpokes(goals,counts,mode,day){
- const spokes=factorScores(goals,counts);
+ const spokes=factorScores(goals,mode?null:counts);
  if(!mode)return spokes;
  return spokes.map(s=>{
   const active=s.links.filter(c=>(!c.start||c.start<=day)&&(!c.end||c.end>=day));
@@ -2201,6 +2392,7 @@ function factorCoaching(name,available,routes){
  }[name]||'Pick one option that fits your day.';
  const options=list(ideas);
  const lines=[lead];
+ if(name==='Stress')lines.push('When time is tight, agree what needs doing first and what can wait.');
  if(options)lines.push(options[0].toUpperCase()+options.slice(1)+'.');
  if(moves.length)lines.push((name==='Fatigue'?'If rested, try ':options?'Prefer to move? Try ':'Try ')+list(moves)+'.');
  if(burn)lines.push(moves.length?'Recorded calorie burn counts too.':'You can also log your calorie burn.');
@@ -2237,7 +2429,7 @@ function connectedMeasure(c){
  const activity=c.activity==='energy_points'?'burn':c.activity;
  const template=reviewCatalogue.activities.find(a=>a.activity===activity)||
   reviewCatalogue.activities.find(a=>a.title.toLowerCase()===c.title?.trim().toLowerCase());
- const factors=(c.factors||[]).map(f=>['Tooling & Equipment','Equipment','Environment'].includes(f)?'Environment & Equipment':f);
+ const factors=(c.factors||[]).map(f=>f==='Time Pressure'?'Stress':['Tooling & Equipment','Equipment','Environment'].includes(f)?'Environment & Equipment':f);
  if(!template)return {...c,factors:[...new Set(factors)]};
  return {...c,activity:c.unit==='burn points'?'energy_points':template.activity,factors:template.factors};
 }
@@ -2268,7 +2460,7 @@ function goalMeasure(metric){
  const match=reviewCatalogue.activities.find(a=>a.activity===(metric==='energy_points'?'burn':metric));
  if(match)return {...match,subtitle:measureSubtitles[metric]};
  const [title,subtitle,factor]=({
-  plans:['Plan ahead','Planning sessions','Time Pressure'],
+  plans:['Plan ahead','Planning sessions','Stress'],
   improvements:['Better workspace','Workspace improvements','Environment & Equipment'],
   checks:['Ready to work','Equipment checks','Environment & Equipment']
  })[metric]||[metric,'',null];
@@ -2279,8 +2471,12 @@ function submissionUI(body,model,run,home,message){
  const {items,options,staff,admin,eligible,start,end}=model;
  const team=staff||home?.team===true,budget=team?100:10;
  const rows=items.filter(x=>!home||x.personal!==team);
+ if(admin&&staff&&!home){
+  const rank=x=>x.state==='pending'?(x.canReview?0:1):2;
+  rows.sort((a,b)=>rank(a)-rank(b));
+ }
  const item=rows.find(x=>x.personal!==team&&x.state!=='returned');
- const draft=model.draft||rows.find(x=>x.personal!==team&&x.state==='returned');
+ const memory=[model.plan,linkedMember?.id||'staff',team?body.closest('[data-extra]')?.dataset.squad||'team':'me'].join(':');
  const editable=(!team||staff)&&!item&&eligible<=end;
  const date=s=>new Date(s+'T12:00:00Z').toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'});
  const range=date(start)+' – '+date(end);
@@ -2311,59 +2507,27 @@ function submissionUI(body,model,run,home,message){
  ${x.state==='pending'&&admin?'<small>Suggested '+fmt(m.suggested)+' · '+Math.round(m.target/m.suggested*100)+'%</small>':''}
  ${burnHelp(unit(m.metric),m.target,x.personal&&!staff)}${headspaceLinks(m)}</div>`;
  body.innerHTML=`${home?'':'<small>'+range+'</small>'}<div data-selected-factor></div>
+ ${!home&&admin&&staff&&model.queueLabel?'<b>'+esc(model.queueLabel)+'</b>':''}
  <p role="status" data-extra-message>${esc(message)}</p>
  ${rows.map(x=>`<section class="extra-item"><b>${esc(x.title)}</b><small>${x.personal?esc(x.name||'Personal'):'Team'} · ${esc(x.state)}</small>
  ${x.measures.map(m=>partLine(m,x)).join('')}
- <small>${x.personal?10:100} pts / week · Equal shares</small>
+ ${x.weeks?weekTable(x.weeks,options,today()):''}
+ <small>Up to ${x.personal?10:100} points for a full week${x.measures.length>1?' · Shared equally':''}</small>
+ ${x===item&&message?guideNext(memory,team):''}
  ${x.state==='approved'?'<small>Starts '+date(x.starts)+(x.points==null?'':' · '+fmt(x.week)+' pts this week · '+fmt(x.points)+' total')+'</small>':''}
  ${admin&&x.state==='pending'?(x.canReview?`<div class="daily-tabs"><button type="button" class="btn primary" data-review="approve" data-id="${esc(x.id)}">Approve</button><button type="button" class="btn ghost" data-review="return" data-id="${esc(x.id)}">Return</button></div>`:'<small>Independent admin required</small>'):''}</section>`).join('')}
- ${!rows.length&&team&&!staff?'<p>No approved team goal yet.</p>':''}
- ${editable?`<div class="goal-editor">
- <label>Goal name<input data-goal-title maxlength="60" value="${esc(draft?.title||'')}" placeholder="Short title · No private details"></label>
- <b>Choose measures</b>
- ${options.map((o,i)=>{
-  const saved=draft?.measures.find(m=>m.metric===o.metric);
-  return `<div class="goal-option"><label><input data-measure="${i}" type="checkbox" ${saved?'checked':''}><span>${title(o.metric)}<small class="measure-subtitle">${esc(goalMeasure(o.metric).subtitle)}</small></span></label>
-  <label class="goal-amount" hidden><input type="number" aria-label="${title(o.metric)} weekly target" required inputmode="decimal" min="${o.minimum}" max="${o.maximum}" step="${o.increment}" value="${saved?.target??o.suggested}">${esc(unit(o.metric))} / week</label>
-  <small data-range hidden>Suggested ${fmt(o.suggested)} · Range ${fmt(o.minimum)}–${fmt(o.maximum)}</small><small data-equivalent></small>${headspaceLinks(o)}</div>`;
- }).join('')}
- <div data-goal-links></div>
- <small>${budget} pts / week split equally · Earliest start ${date(eligible)}</small>
- <small>${team?'One shared team bonus.':'Admins see your name, goal and targets when submitted.'}</small>
- <button type="button" class="btn ghost" data-save>Save draft</button>
- <button type="button" class="btn primary" data-submit>Submit for approval</button>
- </div>`:!item&&(!team||staff)?'<p>Submissions closed for this term.</p>':''}
+ ${!rows.length&&team&&!staff?'<p>No team challenge yet. Your team leader creates it.</p>':''}
+ ${editable?'<div data-guide></div>':!item&&(!team||staff)?'<p>Too late to start a new challenge this term.</p>':''}
  <button type="button" class="btn ghost" data-extra-refresh>Refresh</button>`;
  body.querySelector('[data-extra-refresh]').onclick=()=>run('list');
  for(const b of body.querySelectorAll('[data-review]'))b.onclick=()=>run(b.dataset.review,{id:b.dataset.id});
  if(item)chart(item.title,item.measures);
- if(!editable)return;
- const editor=body.querySelector('.goal-editor');
- function collect(){
-  const measures={},title=editor.querySelector('[data-goal-title]').value.trim();
-  let valid=true;
-  for(const input of editor.querySelectorAll('[data-measure]')){
-   const o=options[+input.dataset.measure],row=input.closest('.goal-option'),n=row.querySelector('input[type=number]');
-   row.querySelector('.goal-amount').hidden=row.querySelector('[data-range]').hidden=!input.checked;
-   row.querySelector('[data-equivalent]').textContent='';
-   if(!input.checked)continue;
-   if(!n.validity.valid){valid=false;continue}
-   measures[o.metric]=n.valueAsNumber;
-   const weeks=Math.ceil(goalDays(eligible,end)/7);
-   row.querySelector('[data-equivalent]').textContent=fmt(Math.round(n.valueAsNumber*weeks*100)/100)+' '+unit(o.metric)+' this term'+(o.unit==='burn points'?' · '+burnHintText(n.valueAsNumber,!staff):'');
-  }
-  const keys=Object.keys(measures);
-  const factors=[...new Set(keys.flatMap(m=>goalMeasure(m).factors))];
-  editor.querySelector('[data-goal-links]').textContent=!valid?'Check weekly target ranges':!keys.length?'Choose at least one measure':title.length<3?'Use at least 3 characters for the goal name':factors.map(factorCaption).join(' · ');
-  const ok=valid&&keys.length>0&&title.length>=3;
-  for(const b of editor.querySelectorAll('button'))b.disabled=!ok;
-  return ok?{title,measures}:null;
- }
- editor.oninput=collect;collect();
- for(const [attr,op] of [['save','save'],['submit','propose']])editor.querySelector('[data-'+attr+']').onclick=()=>{
-  const payload=collect();if(payload)run(op,payload);
- };
- if(draft&&model.draft)chart(draft.title,draft.measures);
+ body.querySelector('[data-copy-kickoff]')?.addEventListener('click',async e=>{
+  const note=body.querySelector('[data-copied]');
+  try{await navigator.clipboard.writeText(e.target.parentElement.querySelector('p').textContent.replace(/[“”]/g,''));note.textContent='Copied'}catch{note.textContent='Press and hold the message to copy it'}
+ });
+ body.querySelector('.guide-next [data-view]')?.addEventListener('click',()=>{state.view='review';render();window.scrollTo(0,0)});
+ if(editable)challengeGuide(body.querySelector('[data-guide]'),model,team,memory,payload=>run('propose',payload));
 }
 
 // Count UK calendar days, not elapsed local hours across clock changes.
@@ -2414,6 +2578,7 @@ function leadPace(data){
  <h2>${data.members?Math.round(100*week.contributors/data.members)+'% participating':'No active members'}</h2>
  <progress max="${Math.max(1,data.members)}" value="${week.contributors}"></progress>
  <small>${week.contributors} active so far${baseline!==null?' · '+baseline+' weekly average over '+previous.length+' prior weeks':''}</small>
+ ${engagementTrend(data)}
  <h3>${esc(prompt)}</h3>
  <div class="lead-line"><b>${behind.length} behind pace</b><span>${rows.filter(r=>!r.need).length} of ${live.length} complete</span></div>
  ${behind.map(({g,left,need})=>`<a class="pulse-link" href="#lead-goal-${data.goals.indexOf(g)}"><b>${esc(g.title)}</b><span>${Math.ceil(need*(['run','cycle','row','swim'].includes(g.measure)?100:1))/(['run','cycle','row','swim'].includes(g.measure)?100:1)} ${esc(g.unit)}/day · ${left}d left</span></a>${headspaceLinks(g)}`).join('')}</section>${leaderFactors(data,live)}`;
@@ -2432,6 +2597,16 @@ function leadEstimate(data,c){
  const step=raw>=10000?1000:raw>=1000?100:raw>=100?10:raw<10&&['run','cycle','row','swim'].includes(c.measure)?.1:1;
  const value=Math.min(binary?capacity:1e9,Math.max(step,Number((Math.round(raw/step)*step).toFixed(2))));
  return {value,days,samples:rates.length};
+}
+
+// Compare completed weeks only. Never project a partial week as a decline.
+function engagementTrend(data){
+ const full=data.weeks.slice(1).filter(w=>w.week&&(!data.term?.start||w.week>=data.term.start));
+ if(full.length<2)return '<small>Trend starts after two full weeks.</small>';
+ const [last,prior]=full,diff=last.contributors-prior.contributors;
+ const label=diff===0?'Steady participation':Math.abs(diff)+(diff>0?' more':' fewer')+' active last week';
+ const idea=diff<0?'Ask which shifts need another way to join in.':!last.recognition?'Thank someone who helped the team.':diff>0?'Ask what helped more people take part.':'Invite a teammate to share a skill.';
+ return '<div class="my-row"><span>'+label+'<small>Last two full weeks · current roster</small></span><b>'+Number(prior.contributors)+' → '+Number(last.contributors)+'</b></div><p>'+idea+'</p>';
 }
 
 // Session-only. Re-read saved values from the server. Never queue a staff change.
@@ -2502,7 +2677,7 @@ function mountTargets(host,initial,request,signOut){
   try{
    const result=await request(change?'save':'list',team,change||{});
    if(closed)return;
-   if(result?.team!==team||result.goals?.length!==11)throw Error('Plan needs review');
+   if(result?.team!==team||![10,11,12].includes(result.goals?.length))throw Error('Plan needs review');
    model=result;
    list(change?title+' saved for all 8 teams':'');
    if(change)host.scrollIntoView({block:'start'});
@@ -2760,19 +2935,26 @@ function challengeLibrary(host,teams,data,request,edit,label,date){
 
 // Only an intentional open contacts the server. No health readings or stored staff session.
 function extraPanel(staff=false){
- return '<details class="my-box extra-plan" data-extra="'+(staff?'team':'personal')+'"><summary>'+(staff?'Team challenge & approvals':'My challenge')+'</summary><div data-extra-body></div></details>';
+ return '<details class="my-box extra-plan" data-extra="'+(staff?'team':'personal')+'"><summary>'+(staff?'Team challenge':'My challenge')+'</summary><div data-extra-body></div></details>';
 }
 function bindExtra(staffApi=null,squad=null,home=null){
  const host=home?.host||document.querySelector(staffApi?'[data-extra="team"]':'[data-extra="personal"]');
  if(!host)return;
+ if(squad)host.dataset.squad=squad;
  const body=host.querySelector('[data-extra-body]'),owner=null;
  const names={steps:'Steps',run:'Running',cycle:'Cycling',row:'Rowing',sleep:'Recovery nights',energy_points:'Burn Together',pauses:'Reset pauses',reviews:'Learn & Share',checks:'Equipment checks',plans:'Planning sessions',improvements:'Workspace improvements'};
  const label=k=>esc(names[k]||k);
  let model=null,busy=false;
  function draw(op){
   if(!model){body.innerHTML='<p>No upcoming challenge window.</p>';return}
+  if(staffApi&&model.admin){
+   const pending=model.items.filter(x=>x.state==='pending');
+   const review=pending.filter(x=>x.canReview).length;
+   host.querySelector('summary').textContent=pending.length?'Team challenge & approvals · '+pending.length+' pending':'Team challenge';
+   if(model.version===2)model.queueLabel=review+' for you · '+(pending.length-review)+' need another admin';
+  }
   if(model.version===2&&typeof submissionUI==='function'){
-   const note=({save:'Draft saved',propose:'Submitted for approval',approve:'Goal approved',return:'Returned for revision'})[op]||'';
+   const note=({save:'Draft saved',propose:model.auto?'Challenge created. It starts on '+guideDate(model.eligible,true)+'.':'Sent for approval',approve:'Goal approved',return:'Returned for revision'})[op]||'';
    submissionUI(body,model,run,home,note);
    if(note)body.querySelector('[data-extra-message]').scrollIntoView({block:'center'});
    return;
@@ -2845,13 +3027,16 @@ function bindExtra(staffApi=null,squad=null,home=null){
  }
  if(home){void run('list');return}
  host.ontoggle=()=>{if(host.open&&!model){body.textContent='Checking…';void run('list')}};
+ if(!staffApi&&typeof openChallenge!=='undefined'&&openChallenge){openChallenge=false;host.open=true;requestAnimationFrame(()=>host.scrollIntoView({block:'start'}))}
 }
 
+// A team leader's own phone opens the tools directly and stays open.
 // Staff sessions never reuse the member device credential. Clear on exit or backgrounding.
 function leaderPanel(api,paint,demo=false){
  const measures={manual:'Manual',steps:'Steps',burn:'Active calories (kcal)',run:'Running',cycle:'Cycling',swim:'Swimming',row:'Rowing',sleep:'Recovery nights',food:'Nutrition days',recognition:'Recognition',innovation:'Innovation',safety:'Flight Safety'};
  let admin=false,termHost=null;
  let away=false,teams=[],team='',data=null,draft=null,busy=false,error='',note='',epoch=0,timer;
+ const onPhone=()=>!demo&&!!api.phone?.();
  const label=k=>k==='pauses'?'Mindful pause':measures[k]||'Manual';
  const opt=(id,text,choice)=>`<option value="${esc(id)}" ${id===choice?'selected':''}>${esc(text)}</option>`;
  const button=(action,text,main=false)=>`<button type="button" class="btn ${main?'primary':'ghost'}" data-lead="${action}">${text}</button>`;
@@ -2863,11 +3048,11 @@ function leaderPanel(api,paint,demo=false){
  function exit(){document.querySelector('#staff-tools')?.close()}
  async function run(action,fields={}){
   if(busy)return;
-  const recheck=action==='return';
+  const recheck=action==='return'||action==='open';
   const ticket=++epoch;
   busy=true;error='';note='';paint();
   try{
-   if(action==='login'||action==='return'){
+   if(action==='login'||recheck){
     const list=action==='login'?await api.login(fields):await api.call('teams',null);
     if(action==='login')fields={};
     if(ticket!==epoch)return;
@@ -2892,7 +3077,12 @@ function leaderPanel(api,paint,demo=false){
    if(action!=='dashboard')note=({create:'Challenge created',edit:'Changes saved',pause:'Challenge paused',resume:'Challenge resumed'})[action];
   }catch(e){
    if(ticket!==epoch)return;
-   if(recheck||e.message==='denied'||!data||!document.querySelector('.lead')){clear();error=e.message==='mfa'?'Use the portal for multi-factor sign-in.':'Check staff access and sign in again.';paint();return}
+   if(recheck||e.message==='denied'||!data||!document.querySelector('.lead')){
+    const own=onPhone();
+    clear();
+    if(action==='login')api.useStaff?.();
+    error=own?(e.message==='denied'?'You’re not set as a team leader. Ask an admin to check.':'Could not connect. Check your signal and try again.'):e.message==='mfa'?'Use the portal for multi-factor sign-in.':'Check staff access and sign in again.';paint();return
+   }
    error=['Refresh challenges','Title in use','Scoring locked','Shared challenge','Check dates, target and factor','Check limits','Whole number required','Term unavailable','Check title and objective','Check unit'].includes(e.message)?e.message:'Could not confirm. Refresh before trying again.';
   }finally{if(ticket===epoch){busy=false;paint()}}
  }
@@ -2940,9 +3130,9 @@ function leaderPanel(api,paint,demo=false){
  }
  function view(){
   if(away)return '<div class="my lead"><p>Checking teams…</p></div>';
-  if(termHost)return `<div class="my lead"><header class="lead-line"><h1>${termHost.className==='target-planner'?'Target planner':termHost.className==='pilot-reports'?'Pilot testing':termHost.className==='templates'?'Challenge templates':termHost.className==='admin-panel'?'Members':'Terms &amp; standings'}</h1>${''}</header>${button('back','← Team leader')}<div data-terms-slot></div></div>`;
+  if(termHost)return `<div class="my lead"><header class="lead-line"><h1>${termHost.className==='target-planner'?'Target planner':termHost.className==='pilot-reports'?'Pilot testing':termHost.className==='templates'?'Challenge templates':termHost.className==='admin-panel'?'Members':'Terms &amp; standings'}</h1>${onPhone()?'':''}</header>${button('back','← Team leader')}<div data-terms-slot></div></div>`;
   const login=button('demo','Retry staff access');
-  return `<div class="my lead"><header class="lead-line"><h1>Team leader</h1>${teams.length?'':''}</header>
+  return `<div class="my lead"><header class="lead-line"><h1>Team leader</h1>${teams.length&&!onPhone()?'':''}</header>
   <div role="status">${esc(error||note)}</div>
   ${busy?'<p>Working…</p>':!data?login:`
    <div class="lead-line"><select aria-label="Team"   id="leader-team" ${draft?'disabled':''}>${teams.map(t=>opt(t.id,t.name,team)).join('')}</select>${draft?'':button('refresh','Refresh')}</div>
@@ -2957,7 +3147,8 @@ function leaderPanel(api,paint,demo=false){
    <h2>Challenges</h2>
    ${data.term&&data.term.end>=data.day?button('new','＋ New challenge',true):'<p>No open term.</p>'}
    ${data.goals.map(goal).join('')||'<p>No team challenges yet.</p>'}`}`}
-   ${demo?'':'<button class="btn ghost" hidden></button>'}</div>`;
+   ${onPhone()&&api.staffLogin&&!draft?button('staff','Administrator sign-in'):''}
+  ${demo?'':'<button class="btn ghost" hidden></button>'}</div>`;
  }
  function backToTeam(){
   if(!termHost||termHost.hasAttribute('aria-busy'))return;
@@ -3012,6 +3203,7 @@ function leaderPanel(api,paint,demo=false){
    root.querySelector('[data-lead=back]').onclick=backToTeam;
    return;
   }
+  if(onPhone()&&!data&&!busy&&!error){void run('open');return}
   if(api.extras)bindExtra(api,team);
   const login=root.querySelector('#staff-login');
   if(login)login.onsubmit=e=>{e.preventDefault();const f=Object.fromEntries(new FormData(login));login.reset();void run('login',f)};
@@ -3064,7 +3256,9 @@ function leaderPanel(api,paint,demo=false){
   root.querySelectorAll('[data-lead]').forEach(b=>b.onclick=()=>{
    const [op,n]=b.dataset.lead.split('-');
    note=error='';
-   if(op==='exit')return exit();
+   if(op==='exit'||op==='own')return exit();
+   if(op==='open')return run('open');
+   if(op==='staff'){clear();api.useStaff();paint();window.scrollTo(0,0);return}
    if(op==='terms')return openTerms();
    if(op==='planner'&&api.planner&&!termHost&&!draft&&!busy){
     const host=document.createElement('section');
@@ -3104,13 +3298,16 @@ function leaderPanel(api,paint,demo=false){
    paint();window.scrollTo(0,0);
   });
  }
- return {view,bind,clear,start:()=>run('login')};
+ return {view,bind,clear,start:()=>run(onPhone()?'open':'login')};
 }
 
-const spring=c=>c.start_date==='2027-01-04'&&c.end_date==='2027-03-28';
-const quotas={steps:35000,run:5,cycle:20,row:2,energy_points:49,sleep:5,pauses:3,reviews:3,checks:3,plans:3,improvements:3};
+const spring=c=>(c.start_date==='2027-01-04'&&c.end_date==='2027-03-28')||(c.start_date==='2026-12-26'&&c.end_date==='2026-12-31')||(c.start_date==='2026-12-19'&&c.end_date==='2026-12-25');
+// Weeks covered by each connected term. The January Trial is six days, scaled as the app does.
+const termWeeks=c=>c.start_date==='2026-12-19'?1:c.start_date==='2026-12-26'?6/7:12;
+const termShare=(c,a)=>{const n=quotas[a]*termWeeks(c),k=['run','cycle','row'].includes(a)?10:1;return Math.max(1/k,Math.round(n*k+1e-9)/k)};
+const quotas={strength:30000,workouts:150,steps:35000,run:5,cycle:20,row:2,energy_points:49,sleep:5,pauses:3,reviews:3,checks:3,improvements:3};
 function measure(c){
- const key=({'Plan ahead':'plans','Better workspace':'improvements','Ready to work':'checks','Learn & Share':'reviews'})[c.title]||c.mobile_metric||connectedMeasure(c).activity||c.unit;
+ const key=({'Lift Together':'strength','Plan ahead':'plans','Better workspace':'improvements','Ready to work':'checks','Learn & Share':'reviews'})[c.title]||c.mobile_metric||connectedMeasure(c).activity||c.unit;
  return c.unit==='burn points'?'energy_points':key;
 }
 function headspaceLinks(c){
@@ -3131,7 +3328,7 @@ function headspaceLinks(c){
 function manualHelp(c,input,help){
  if(!c||!help)return;
  const single=['pauses','nights','reviews','shares'].includes(c.unit)||spring(c)&&['plans','checks','improvements'].includes(c.unit);
- const hint=c.unit==='pauses'?'Complete at least '+(Number(c.mobile_min)||3)+' minutes of meditation or breathing. One Pause per UK day.':
+ const hint=c.unit==='kg'?'Enter total external kilograms across all reps and sets. Exclude body weight.':c.unit==='pauses'?'Complete at least '+(Number(c.mobile_min)||3)+' minutes of meditation or breathing. One Pause per UK day.':
  c.unit==='nights'?'Log one night with at least '+fmt((Number(c.mobile_min)||420)/60)+' hours of sleep.':
  c.title==='Learn & Share'?'Learn a new skill or share a skill with others. Either counts once per day.':
  single?'One qualifying action per day.':c.mobile_metric==='burn'?'Enter active calories only, excluding resting calories.':'';
@@ -3155,15 +3352,37 @@ function memberRows(p){
  return activeTeamChallenges(p.team_id).filter(c=>c.source_type==='progress'&&c.start_date<=today()&&today()<=c.end_date).map(c=>{
   const a=measure(c),s=challengeStats(c);
   return connectedMeasure({...c,activity:a==='reviews'?'shares':a,factors:c.psfs,start:c.start_date,end:c.end_date,actual:s.actual,target:s.target,
-    personal:spring(c)&&quotas[a]?12*quotas[a]:s.target/10,mine:personalContribution(p.id,c)});
+    personal:spring(c)&&quotas[a]?termShare(c,a):s.target/10,mine:personalContribution(p.id,c)});
  });
 }
 let mapMode=0,mapSpoke=0;
 function memberProgress(p,teamMode=false){
  const rows=memberRows(p);
- const earned=scoreBreakdown(p.id);
- const credits=rows.some(spring)?{basis:36,recognition:earned.recognition/20,innovation:earned.innovation/20,safety:earned.safety/20}:null;
- return chartSpokes(rows,credits,teamMode?2:0,today());
+ if(teamMode||!rows.length)return chartSpokes(rows,null,teamMode?2:0,today());
+ const start=rows.map(c=>c.start).sort()[0],end=rows.map(c=>c.end).sort().at(-1);
+ const days={},byId=new Map(rows.map(c=>[c.id,c])),live=state.mode==='supabase';
+ function add(date,key,n){
+  if(!date||date<start||date>end||date>today()||!Number.isFinite(n)||n<=0)return;
+  const day=days[date]??={};
+  day[key]=(day[key]||0)+n;
+ }
+ for(const e of (live?state.data.progressEntryFeed:state.data.progress)||[]){
+  const c=byId.get(e.challenge_id),date=e.entry_date||e.date;
+  if(e.profile_id!==p.id||!c||date<c.start||date>c.end)continue;
+  const key=c.unit==='burn points'?'energy_points':c.activity;
+  if(['steps','run','cycle','row','strength','workouts','energy_points','sleep','pauses','shares'].includes(key))add(date,key,Number(e.value));
+ }
+ for(const key of ['recognition','innovation','safety']){
+  if(live){
+   if(state.data.psfOwner===p.id)for(const e of state.data.contributionFollowups||[]){
+    if(e.contribution_type===key)add(e.entry_date,key,1);
+   }
+  }else for(const e of state.data[key]||[]){
+   if((key==='recognition'?e.submitter_profile_id:e.profile_id)===p.id)add(e.entry_date||e.date,key,1);
+  }
+ }
+ const scores=kudosPsf.compute({start,end,day:today(),days,giving:false,energy:rows.some(c=>c.unit==='burn points')});
+ return chartSpokes(rows,{personalPSF:scores?.term},0,today());
 }
 function weeklyCard(p){
  const week=weekStartISO(),history=profileWeeklyRows(p.id);
@@ -3174,27 +3393,76 @@ function weeklyCard(p){
  <div class="week-bars">${[-3,-2,-1,0].map(n=>{const w=shiftWeek(week,n);return '<div><span>'+(n?w.slice(8)+'/'+w.slice(5,7):'This week')+'</span><progress max="'+Math.max(1,...[-3,-2,-1,0].map(i=>count(shiftWeek(week,i))))+'" value="'+count(w)+'"></progress><b>'+count(w)+'</b></div>'}).join('')}</div>
  ${focus?`<button class="btn ghost" data-focus-psf="${spokeLabels.findIndex(l=>l.join(' ')===focus.name)}">Term focus · ${esc(factorCaption(focus.name))} →</button>`:''}</details>`;
 }
+function rankChase(d){
+ const mine=d.standings.find(t=>t.mine);
+ if(!Number.isFinite(mine?.score))return '';
+ const others=d.standings.filter(t=>!t.mine&&Number.isFinite(t.score));
+ if(!others.length)return '';
+ const tie=others.find(t=>t.score===mine.score);
+ const ahead=others.filter(t=>t.score>mine.score).sort((a,b)=>a.score-b.score)[0];
+ const rival=ahead||tie||others.sort((a,b)=>b.score-a.score)[0];
+ const gap=Math.abs(rival.score-mine.score);
+ const heading=ahead?'Next place':tie?'Joint lead':'Out in front';
+ const gapLabel=gap>0&&gap<0.01?'Less than 0.01':fmt(gap);
+ const line=ahead?`${gapLabel} KUDOS to draw level with ${rival.name}.`:tie?`Level with ${tie.name} on ${fmt(mine.score)} KUDOS.`:`${gapLabel} KUDOS ahead of ${rival.name}.`;
+ return `<div class="league-gap"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4q4-3 8 0t7 0v9q-3 3-7 0t-8 0"/></svg><span><strong>${heading}</strong> ${esc(line)}${tie&&ahead?' Level with '+esc(tie.name)+'.':''}</span></div>`;
+}
+function standingsChart(d){
+ const valid=t=>Number.isFinite(t?.score);
+ const teams=[...d.standings].sort((a,b)=>Number(valid(b))-Number(valid(a))||(valid(a)?b.score-a.score:0));
+ if(!teams.length)return '<p>Awaiting standings.</p>';
+ const peak=valid(teams[0])?Math.max(0,teams[0].score):0;
+ const complete=teams.every(valid);
+ const mine=teams.find(t=>t.mine);
+ const rank=t=>1+teams.filter(x=>valid(x)&&x.score>t.score).length;
+ const title=valid(mine)&&complete?(teams.some(t=>!t.mine&&t.score===mine.score)?'Joint ':'')+'#'+rank(mine)+' of '+teams.length:'';
+ return `<section class="league" aria-label="Current standings by team KUDOS">
+  <div class="league-top"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12v6a6 6 0 0 1-12 0ZM6 5H2q0 6 5 6m11-6h4q0 6-5 6M12 15v6m-5 0h10"/></svg><strong>Current standings</strong>${title?'<span>'+title+'</span>':''}</div>
+  <div class="league-key">Team<span>KUDOS</span></div>
+  <ol>${teams.map(t=>{
+   const known=valid(t),first=known&&t.score===peak&&peak>0&&complete;
+   const width=known&&peak?100*Math.max(0,t.score)/peak:0;
+   return `<li class="${first?'leading ':''}${t.mine?'ours':''}">
+    <span class="league-place">${known&&complete?rank(t):'–'}</span>
+    <div><div class="league-label"><span>${esc(t.name)}${t.mine?' <em>My team</em>':''}</span><strong>${known?fmt(t.score):'Pending'}</strong></div>
+    <div class="league-track" aria-hidden="true"><i style="width:${width}%"></i></div></div>
+   </li>`;
+  }).join('')}</ol>
+  ${complete&&peak?rankChase(d):'<div class="league-gap">'+(complete?'Awaiting first points':'Rankings pending remaining scores')+'</div>'}
+ </section>`;
+}
 function standings(team){
- const teams=state.data.teams.filter(t=>t.active!==false).map(t=>({...t,score:teamScore(t.id)})).sort((a,b)=>b.score-a.score);
- return '<details class="card week-panel"><summary>Team standings <span>'+fmt(teamScore(team))+' KUDOS</span></summary>'+teams.map((t,i)=>`<div class="rank-row" ${t.id===team?'aria-current="true"':''}><span>${teams.findIndex(r=>r.score===t.score)+1} · ${esc(t.name)}</span><b>${fmt(t.score)}</b></div>`).join('')+'</details>';
+ const teams=state.data.teams.filter(t=>t.active!==false);
+ const mine=currentProfile()?.team_id;
+ const score=portalTeamScore(team);
+ return '<details class="card week-panel"><summary>Team standings <span>'+(score==null?'Pending':fmt(score)+' KUDOS')+'</span></summary>'+portalStandings(teams,mine)+'</details>';
+}
+function portalTeamScore(id){
+ if(state.mode==='supabase'&&state.data.teamScores.find(x=>x.team_id===id)?.kudos_score==null)return null;
+ return teamScore(id);
+}
+function portalStandings(teams,mine){
+ const standings=teams.map(t=>({name:t.name,score:portalTeamScore(t.id),mine:mine!=null&&t.id===mine}));
+ return '<div class="web-scores">'+standingsChart({standings})+'</div>';
 }
 function scoringGuide(challenges){
  const daily=challenges.some(spring);
- return `<details class="card week-panel"><summary>How points work</summary><p>${daily?'Up to 50 activity points daily. 1,000 steps earn 4 points. Running, cycling and rowing earn 3, 1 and 4 per km respectively. A recovery night earns 10, a qualifying workplace action or Pause earns 5 once per measure per day. One Burn point equals 240 total kcal for women or 300 for men.':'Winter Pilot · Each 1% of the team target earns 10 points, up to 100 per person per challenge. Burn Together uses active calories.'}</p><p>Recognition, improvement and safety contributions earn 20 points each.</p><p>Spring goals · Up to 10 personal and 100 shared team points per week, split equally across approved measures. Each measure stops earning at its target.</p></details>`;
+ return `<details class="card week-panel"><summary>How points work</summary><p>${daily?'Up to 50 activity points daily. 1,000 steps earn 4 points. Running, cycling and rowing earn 3, 1 and 4 per km respectively. Other exercise earns 1 point per 5 minutes. Count runs, rides and rows by time only if distance is missing. A recovery night earns 10, a qualifying workplace action or Pause earns 5 once per measure per day. One Burn point equals 240 total kcal for women or 300 for men.':'Winter Pilot · Each 1% of the team target earns 10 points, up to 100 per person per challenge. Burn Together uses active calories.'}</p><p>Recognition, improvement and safety contributions earn 20 points each.</p><p>Spring goals · Up to 10 personal and 100 shared team points per week, split equally across approved measures. Each measure stops earning at its target.</p></details>`;
 }
 function paintMap(reveal=false){
  const box=document.querySelector('#member-map'),p=currentProfile();
  if(!box||!p)return;
- const tabs=['My PSF','My goal','My team','Team goal'];
+ const tabs=['My PSF','My challenge','My team','Team challenge'];
  const spokes=memberProgress(p,mapMode===2),s=spokes[mapSpoke];
  const actions=factorActions(s.name);
  const links=s.links.filter(c=>factorActivity(s.name,c)||['burn','energy_points'].includes(c.activity));
  const prompt=factorCoaching(s.name,links,actions);
- const row=c=>`<button class="factor-row" data-chart-log="${esc(c.id)}"><span>${esc(c.title)}<small>${fmt(mapMode===2?c.actual:c.mine)} / ${fmt(mapMode===2?c.target:c.personal)} ${esc(c.unit)}</small></span><b>${spokePct(c.ratio)} ›</b></button>${headspaceLinks(c)}`;
+ const row=c=>`<button class="factor-row" data-chart-log="${esc(c.id)}"><span>${c.unit==="burn points"?"Total calories · ":""}${esc(c.title)}<small>${fmt(mapMode===2?c.actual:c.mine)} / ${fmt(mapMode===2?c.target:c.personal)} ${esc(c.unit)}</small></span><b>${spokePct(c.ratio)} ›</b></button>${headspaceLinks(c)}`;
  const route=actions.length?'data-special="'+actions[0]+'"':links.length?'data-chart-log="'+esc(links[0].id)+'"':'';
  box.innerHTML=`<div class="map-tabs">${tabs.map((t,i)=>`<button data-mode="${i}" aria-pressed="${mapMode===i}">${t}</button>`).join('')}</div>`+
- (mapMode%2?`<div class="goal-route"><h3>${tabs[mapMode]}</h3><p>${mapMode===1?'Open My goal on your linked phone to choose measures, submit for approval and see private progress.':'View the approved goal on your linked phone. Team reps and admins can propose a goal in Team leader.'}</p>${mapMode===3&&staffAvailable()?staffButton():''}</div>`:
+ (mapMode%2?`<div class="goal-route"><h3>${tabs[mapMode]}</h3><p>${mapMode===1?'Create your challenge in the app, from My challenge on Home. A few questions guide you to a target, and it’s approved automatically.':'See your team’s challenge in the app. Your team leader creates it, here or on their phone.'}</p>${mapMode===3&&staffAvailable()?staffButton():''}</div>`:
  `<div class="map-grid"><div class="factor-plot">${drawFactorPlot(spokes,mapSpoke)}<div class="map-note">${mapMode===2?'Team challenge progress':'Manual activity · Synced readings stay private'}</div></div><div class="map-readout"><div class="eyebrow">Term progress · ${spokePct(s.value)}</div><h3>${esc(factorCaption(s.name))}</h3>
+ ${!mapMode&&s.detail?'<p>'+esc(s.detail)+'</p>'+kudosPsf.rules(s.name,s):''}
  ${prompt&&route?`<button class="map-tip" ${route}>${esc(prompt)} →</button>`:''}
  ${actions.map(k=>`<button class="btn ghost" data-special="${k}">${({recognition:'Give recognition',safety:'Log safety issue',innovation:'Suggest improvement'})[k]}</button>`).join('')}
  ${s.extra.map(x=>'<p>'+esc(x.title)+' · '+fmt(x.count)+'</p>').join('')}${s.links.map(row).join('')||'<p>No linked challenge this term.</p>'}</div></div>`);
@@ -3211,20 +3479,22 @@ function paintMap(reveal=false){
  box.querySelector('[data-open-leader]')?.addEventListener('click',openStaff);
  if(reveal){
   box.querySelector('[aria-pressed=true][data-spoke]')?.focus({preventScroll:true});
-  box.querySelector('.map-readout')?.scrollIntoView({block:'nearest',behavior:'smooth'});
+  box.querySelector('.map-readout')?.scrollIntoView({block:matchMedia('(max-width:720px)').matches?'start':'nearest',behavior:'smooth'});
  }
 }
 window.addEventListener('popstate',()=>{if(state.view==='log'&&document.querySelector('[data-chart-back]')){state.view='home';render();document.querySelector('#member-map')?.scrollIntoView({block:'center'})}});
 function previewGoals(box){
  const host=box.querySelector('.goal-route');
  if(!host||mapMode!==1||today()>'2027-03-28')return;
- const units={steps:'steps',run:'km',cycle:'km',row:'km',energy_points:'Burn points',sleep:'nights',pauses:'pauses',reviews:'activities',checks:'checks',plans:'plans',improvements:'improvements'};
- const keys=Object.keys(quotas);
+ // Same suggestions and range as the app: half to one and a half times the suggestion.
+ const units={steps:'steps',run:'km',cycle:'km',row:'km',strength:'kg',workouts:'minutes',energy_points:'Burn points',sleep:'nights',pauses:'pauses',reviews:'activities'};
+ const keys=Object.keys(units);
  const days=goalDays('2027-01-04',today());
  const weeks=days<=0?12:Math.max(0,12-Math.ceil(days/7));
  if(!weeks)return;
- host.insertAdjacentHTML('beforeend',`<h3>Spring goal planner</h3><small>Preview only · ${weeks} eligible weeks · Nothing is saved</small><div class="goal-preview">${keys.map(key=>{
-  const step=units[key]==='km'?0.1:1,target=quotas[key],min=Math.ceil(target*9/(step*10))*step,max=Math.floor(target*11/(step*10))*step;
+ host.insertAdjacentHTML('beforeend',`<h3>Try out a Spring target</h3><small>Preview only · ${weeks} eligible weeks · Nothing is saved</small><div class="goal-preview">${keys.map(key=>{
+  const step=units[key]==='km'?0.1:1,target=key==='run'?10:quotas[key],daily=['sleep','pauses','reviews'].includes(key)?7:Infinity;
+  const min=Math.ceil(target*.5/step-1e-9)*step,max=Math.min(daily,Math.floor(target*1.5/step+1e-9)*step);
   const g=goalMeasure(key);
   return `<div><label><input type="checkbox" data-draft="${key}"> ${esc(g.title)}<small>${esc(g.subtitle)}</small></label><label hidden>Weekly ${units[key]}<input type="number" min="${min.toFixed(1)}" max="${max.toFixed(1)}" step="${step}" required value="${target}"><small>Suggested ${fmt(target)} · ${fmt(min)}–${fmt(max)}</small></label>${headspaceLinks({metric:key})}</div>`;
  }).join('')}</div><div class="draft-summary" role="status"></div>`);
@@ -3244,7 +3514,285 @@ function previewGoals(box){
  host.oninput=update;update();
 }
 
+const linkedMember=null,leaderReady=()=>false;
+const personalIcons={
+ lift:'M7 7v10M4 9v6M17 7v10M20 9v6M7 12h10',
+ tune:'M3 7h5m4 0h9M3 17h10m4 0h4M8 4h4v6H8ZM13 14h4v6h-4Z',
+ cup:'M6 3h12v6a6 6 0 0 1-12 0ZM6 5H2q0 6 5 6m11-6h4q0 6-5 6M12 15v6m-5 0h10',
+ compass:'M12 2a10 10 0 1 1-0.1 0ZM16 8l-3 5-5 3 3-5Z',
+ flag:'M5 21V4q4-3 8 0t7 0v9q-3 3-7 0t-8 0',
+ people:'M9 11a4 4 0 1 1 .1 0ZM2 20a7 7 0 0 1 14 0M16 4a4 4 0 0 1 0 7m1 3q5 1 5 6',
+ progress:'M3 20h18M4 15l6-6 4 4 7-9m-6 0h6v6',
+ heart:'M12 20C5 15 3 12 3 8.5A4.6 4.6 0 0 1 12 6.8 4.6 4.6 0 0 1 21 8.5C21 12 19 15 12 20Z',
+ recognition:'m12 3 2.9 5.9 6.6 1-4.8 4.6 1.1 6.5-5.8-3-5.8 3 1.1-6.5-4.8-4.6 6.6-1Z',
+ innovation:'M9 18h6M10 21h4M9 15c0-3-4-3-4-7a7 7 0 0 1 14 0c0 4-4 4-4 7Z',
+ safety:'M12 3 2 21h20L12 3Zm0 6v5m0 3v.3',
+ offline:'M3 3l18 18M4 17a5 5 0 0 1 1-9m3-3a7 7 0 0 1 11 5 5 5 0 0 1 2 8M7 19h9',
+ download:'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5',
+ check:'m4 12 5 5L20 6',
+ info:'M21 12a9 9 0 1 0-18 0 9 9 0 0 0 18 0ZM12 11v5m0-9v.2',
+ bell:'M6 9a6 6 0 0 1 12 0c0 5 2 6 2 8H4c0-2 2-3 2-8M10 20q2 3 4 0',
+ member:'M12 4v16M4 12h16',
+ home:'M3 10 12 3l9 7v11h-6v-7H9v7H3Z',
+ review:'M2 12h5l3-9 4 18 3-9h5',
+ history:'M4 20V9m8 11V4m8 16v-7',
+ sync:'M20 8a9 9 0 0 0-16 0L2 11m0-6v6h6m-4 5a9 9 0 0 0 16 0l2-3m0 6v-6h-6',
+ walk:'M8 5c-2 0-3 3-3 5l1 3h5V8c0-2-1-3-3-3Zm-2 11h5v2a2.5 2.5 0 0 1-5 0Zm11-14c2 0 3 3 3 5l-1 3h-5V5c0-2 1-3 3-3Zm2 11h-5v2a2.5 2.5 0 0 0 5 0Z',
+ total:'M12 2a10 10 0 1 0 .01 0M13 6l-5 7h4l-1 5 5-7h-4Z',
+ burn:'M13 2c1 6-4 6-3 11-2-1-3-3-3-5-6 8-1 14 5 14s11-8 1-20Z',
+ sleep:'M19 15A9 9 0 0 1 9 4a9 9 0 1 0 10 11Z',
+ food:'M4 3v6q3 4 6 0V3M7 3v18m12 0V3q-5 5-4 11h4',
+ time:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l4 2',
+ arrow:'m9 6 6 6-6 6',
+ lock:'M6 11h12v10H6ZM8 11V7a4 4 0 0 1 8 0v4'
+};
+function symbolFor(name){
+ return `<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="${personalIcons[name]}"/></svg>`;
+}
+// One question at a time, from an aim to a weekly target. The server checks every target again.
+const challengeAims={
+ personal:[
+  {key:'move',icon:'walk',label:'Move more',help:'Build more activity into each day',name:'Move more',ways:{
+   steps:['Walk more','Every step counts, including runs'],
+   workouts:['Do any exercise','Minutes of any recorded workout'],
+   cycle:['Get out on a bike','Distance from recorded rides']}},
+  {key:'fitter',icon:'progress',label:'Get fitter',help:'Improve your stamina',name:'Get fitter',ways:{
+   run:['Run','Distance from recorded runs'],
+   cycle:['Cycle','Distance from recorded rides'],
+   row:['Row','Distance on the water or a machine'],
+   workouts:['Do workouts','Minutes of classes, circuits, gym or other exercise']}},
+  {key:'stronger',icon:'lift',label:'Get stronger',help:'Build strength',name:'Get stronger',ways:{
+   strength:['Lift weights','Total kg lifted across all your reps'],
+   workouts:['Do strength workouts','Minutes, with no need to count weight']}},
+  {key:'weight',icon:'burn',label:'Lose weight',help:'Burn more energy each week. KUDOS never asks for your weight',name:'Burn more',ways:{
+   energy_points:['Burn more calories','Your total daily calories, including rest'],
+   steps:['Walk more','A steady way to burn more'],
+   workouts:['Do workouts','Minutes of any recorded workout']}},
+  {key:'sport',icon:'people',label:'Play more team sports',help:'Get out and play with others',name:'Play more sport',ways:{
+   workouts:['Play team sports','Minutes played. Football, rugby, hockey, netball and more. Other workouts count too']}},
+  {key:'sleep',icon:'sleep',label:'Sleep better',help:'Get more good nights',name:'Sleep better',ways:{
+   sleep:['Get 7 hours or more','Day or night, whenever you sleep'],
+   pauses:['Wind down with a pause','A mindful pause of 3 minutes or more']}},
+  {key:'stress',icon:'time',label:'Manage stress',help:'Make time to reset',name:'Time to reset',ways:{
+   pauses:['Take mindful pauses','A pause of 3 minutes or more, once a day'],
+   steps:['Walk it off','Every step counts'],
+   sleep:['Protect your sleep','Day or night, whenever you sleep']}},
+  {key:'skills',icon:'innovation',label:'Improve skills / leadership',help:'Learn, practise or lead',name:'Build my skills',ways:{
+   reviews:['Learn a skill or share one','Learning, coaching, mentoring or leading a session. One a day counts']}}],
+ // CHF works shifts and around crew duty time, so every idea works alone, at any hour, and adds to one total.
+ team:[
+  {key:'move',icon:'walk',label:'Get everyone moving',help:'Something every member can add to, on any shift',name:'Everyone moving',ways:[
+   ['steps','Team step count','Everyone’s daily steps added up. The easiest one to join'],
+   ['steps','Walk before or after shift','A short loop whenever yours starts or ends'],
+   ['steps','Walk between tasks','Use a gap in the day or night'],
+   ['steps','Walk with your crew','Whoever is on with you, when duty allows'],
+   ['cycle','Ride to work','Add up everyone’s commute'],
+   ['cycle','Bike when it suits','Outdoors or on an indoor bike'],
+   ['workouts','Ten-minute mobility','No kit needed. Good after sitting or lifting'],
+   ['workouts','Try something new','Pick an activity you haven’t done and tell the team'],
+   ['workouts','Any exercise counts','Choose what fits your shift']]},
+  {key:'fitter',icon:'progress',label:'Build team fitness',help:'Train in your own time towards one total',name:'Team fitness',ways:[
+   ['run','Team distance run','Run whenever you can. Every km adds up'],
+   ['run','Relay across shifts','Do your leg, then message the next person'],
+   ['run','Same route, own time','Everyone runs one route when it suits them'],
+   ['row','Rowing total','Add a few minutes on the machine each visit'],
+   ['cycle','Bike total','Outdoors or indoors, at any hour'],
+   ['strength','Team lifting total','Add up every kg lifted'],
+   ['workouts','Workout of the week','One simple session, done in your own time'],
+   ['workouts','Short session','Fifteen minutes around your duty'],
+   ['workouts','Swim','Minutes in the pool'],
+   ['workouts','Load carry','Record it as a workout. Start light and build up']]},
+  {key:'together',icon:'people',label:'Connect across shifts',help:'Stay in touch when you’re rarely in together',name:'Better connected',ways:[
+   ['steps','Same route, share a photo','Walk it when you can. Follow site photo rules'],
+   ['steps','Walk and call','Catch up with someone on another shift while you walk'],
+   ['steps','Walk with a new person','Pick someone on your shift you don’t know well'],
+   ['workouts','Sport with who’s around','Any game with the people on your shift'],
+   ['workouts','Pass the workout on','Do a session, then pick one for the next shift'],
+   ['reviews','Leave a tip for the next shift','Share one useful thing you learned'],
+   ['reviews','Swap skills across shifts','Teach or learn something when you overlap'],
+   ['reviews','Learn another section’s job','Spend a quiet spell finding out what they do']]},
+  {key:'recover',icon:'sleep',label:'Recover better',help:'Look after sleep and energy around shifts',name:'Recover well',ways:[
+   ['sleep','Protect 7 hours','Whenever your shift lets you sleep'],
+   ['sleep','Plan sleep around duty','Decide your sleep time before the shift starts'],
+   ['sleep','Dark, quiet and cool','Set up your room, especially for daytime sleep'],
+   ['pauses','Reset after your shift','A mindful pause of 3 minutes or more'],
+   ['pauses','Wind down before sleep','Put your phone away and take a pause'],
+   ['workouts','Easy stretch','Gentle movement at the end of a shift'],
+   ['steps','Recovery walk','An easy pace, in daylight if you can']]},
+  {key:'pressure',icon:'time',label:'Handle pressure',help:'Support each other through a busy spell',name:'Steady under pressure',ways:[
+   ['pauses','Pause before you start','3 quiet minutes before your shift'],
+   ['pauses','Leave work at work','Take a pause before you head home'],
+   ['pauses','Pause after a hard task','Once it’s safe to stop, take 3 minutes'],
+   ['steps','Fresh air break','Get outside once in each shift'],
+   ['steps','Check in on a walk','Walk with someone on shift, or call someone who isn’t'],
+   ['workouts','Let off steam','A workout after a busy shift'],
+   ['sleep','Protect 7 hours','Whenever your shift lets you sleep']]},
+  {key:'skills',icon:'innovation',label:'Build skills / leadership',help:'Teach, learn and lead when your shift allows',name:'Learn and lead',ways:[
+   ['reviews','Ten-minute skill lesson','Teach whoever is on shift with you'],
+   ['reviews','Write a one-page guide','So other shifts can use what you know'],
+   ['reviews','Coach a colleague','Help someone with one skill'],
+   ['reviews','Lead a task or brief','Give someone new the chance to run it'],
+   ['reviews','Learn another role','Shadow someone in a quiet spell'],
+   ['reviews','Refresh a core skill','Practise something you rarely use'],
+   ['reviews','Share a lesson','Pass on what went well and what you’d change']]},
+  {key:'burn',icon:'burn',label:'Burn more energy',help:'A shared calorie goal',name:'Team burn',ways:[
+   ['energy_points','Team calorie total','Everyone’s total calories, including rest'],
+   ['workouts','Short session','Fifteen minutes around your duty'],
+   ['workouts','Any exercise counts','Choose what fits your shift'],
+   ['steps','Walk before or after shift','A short loop whenever yours starts or ends'],
+   ['run','Team distance run','Run whenever you can'],
+   ['cycle','Bike when it suits','Outdoors or indoors']]}
+ ]
+};
+const challengeLevels={
+ personal:[['Lighter','I’m new to this or getting back into it'],['Standard','I do this now and then'],['Stretch','I already do this most weeks']],
+ team:[['Lighter','Most people would be starting fresh'],['Standard','Some people already do this'],['Stretch','Most people already do this']]
+};
+const kickoffIdeas=[
+ ['Do it in your own time','Everyone adds their part around their own shifts.','Add your part whenever it fits your shift. It all goes into one team total.'],
+ ['Pass it on','Each person does their bit, then nudges the next.','When you’ve done your bit, message the next person to keep it going.'],
+ ['One lead per shift','Ask someone on each shift to remind people.','I’d like one person on each shift to help keep this going. Who’s up for it?'],
+ ['Buddy up','Pair people across shifts who can check in by message.','Find a buddy on another shift and check in with each other by message.'],
+ ['Weekly update','Send one message each week with the team’s progress.','I’ll send an update each week so every shift can see how we’re doing.']];
+const phoneMeasures=new Set(['steps','run','cycle','row','workouts','energy_points','sleep','pauses']);
+const guideMemory=new Map();
+function guideAmount(metric,unit,n){
+ const v=fmt(n);
+ return metric==='energy_points'?v+' burn points':metric==='reviews'?v+(n===1?' activity':' activities'):metric==='workouts'?v+' minutes':v+' '+(n===1&&/s$/.test(unit)?unit.slice(0,-1):unit);
+}
+const guideDate=(s,long)=>new Date(s+'T12:00:00Z').toLocaleDateString('en-GB',{...(long?{weekday:'short'}:{}),day:'numeric',month:'short',timeZone:'UTC'});
+const guideShift=(s,n)=>new Date(Date.parse(s+'T12:00:00Z')+n*864e5).toISOString().slice(0,10);
+// Mirrors kudos_daily.goal_weeks: part weeks scale by the days they cover.
+function guideWeeks(model,measures){
+ const weeks=[],days=(a,b)=>Math.round((Date.parse(b)-Date.parse(a))/864e5)+1;
+ for(let from=model.start;from<=model.end;from=guideShift(from,7)){
+  const end=[guideShift(from,6),model.end].sort()[0],start=[from,model.eligible].sort()[1];
+  if(start>end)continue;
+  weeks.push({start,end,share:days(start,end)/days(from,end),targets:Object.fromEntries(Object.entries(measures).map(([m,n])=>{
+   const km=model.options.find(o=>o.metric===m)?.unit==='km',step=km?10:1;
+   return [m,Math.max(1/step,Math.round(n*days(start,end)/7*step+1e-9)/step)];
+  }))});
+ }
+ return weeks;
+}
+function weekTable(weeks,options,today){
+ if(!weeks?.length)return '';
+ const keys=Object.keys(weeks[0].targets),unit=m=>options.find(o=>o.metric===m)?.unit||'';
+ const total=m=>Math.round(weeks.reduce((n,w)=>n+w.targets[m],0)*10)/10;
+ const row=(w,i)=>`<li ${today&&w.start<=today&&w.end>=today?'aria-current="date"':''}><span>Week ${i+1}<small>${guideDate(w.start)} – ${guideDate(w.end)}</small></span><b>${keys.map(m=>guideAmount(m,unit(m),w.targets[m])).join('<br>')}</b></li>`;
+ const current=Math.max(0,weeks.findIndex(w=>today&&w.start<=today&&w.end>=today));
+ return `<div class="guide-weeks"><h3>Your weekly targets</h3><ol>${weeks.length>4?row(weeks[current],current):weeks.map(row).join('')}</ol>
+ ${weeks.length>4?`<details><summary>All ${weeks.length} weeks</summary><ol>${weeks.map(row).join('')}</ol></details>`:''}
+ ${weeks.length>1?'<p>Total · '+keys.map(m=>guideAmount(m,unit(m),total(m))).join(' · ')+'</p>':''}</div>`;
+}
+function challengeGuide(box,model,team,key,submit){
+ const kind=team?'team':'personal';
+ const fresh=()=>({step:0,aim:null,ways:[],level:1,record:'',idea:0,title:'',custom:{}});
+ const s=guideMemory.get(key)||fresh();guideMemory.set(key,s);
+ const option=m=>model.options.find(o=>o.metric===m);
+ const aims=challengeAims[kind].map(a=>({...a,ways:(Array.isArray(a.ways)?a.ways.map(([m,label,help],i)=>({id:m+i,m,label,help})):Object.entries(a.ways).map(([m,[label,help]])=>({id:m,m,label,help}))).filter(w=>option(w.m))})).filter(a=>a.ways.length);
+ const aim=()=>aims.find(a=>a.key===s.aim);
+ const picked=()=>aim().ways.filter(w=>s.ways.includes(w.id));
+ const metrics=()=>[...new Set(picked().map(w=>w.m))];
+ const tidy=(m,n)=>{const o=option(m),k=o.increment<1?10:1;return Math.min(+o.maximum,Math.max(+o.minimum,Math.round(n*k)/k))};
+ // Lighter and Stretch are the ends of the range the server allows. Calories stay close to normal use.
+ const levels=m=>{const o=option(m),n=+o.suggested,near=m==='energy_points';return [near?n*.9:+o.minimum,n,near?n*1.1:+o.maximum].map(x=>tidy(m,x))};
+ const target=m=>tidy(m,s.custom[m]??levels(m)[s.level]);
+ // Button size: about a tenth of the suggestion, rounded down to a 1 or a 5.
+ const nudge=m=>{const o=option(m),n=o.suggested/10,p=10**Math.floor(Math.log10(n)+1e-9);return Math.max(+o.increment,Math.round((n>=5*p-1e-9?5:1)*p*10)/10)};
+ const measures=()=>Object.fromEntries(metrics().map(m=>[m,target(m)]));
+ const steps=()=>['aim','way','level',team?'people':aim()&&metrics().some(m=>phoneMeasures.has(m))?'record':null,'check'].filter(Boolean);
+ const card=(attr,icon,label,help,on)=>`<button type="button" class="guide-card" ${attr} aria-pressed="${on}">${icon?symbolFor(icon):''}<span><b>${label}</b><small>${help}</small></span></button>`;
+ const amount=m=>guideAmount(m,option(m).unit,target(m));
+ const isLevel=i=>metrics().every(m=>target(m)===levels(m)[i])&&(s.level===i||metrics().some(m=>target(m)!==levels(m)[s.level]));
+ const each=n=>{const x=n/model.members;return x<10?Math.max(.1,Math.round(x*10)/10):Math.round(x)};
+ const live=()=>(team&&model.members?'<p>If everyone adds their part, that’s about '+metrics().map(m=>guideAmount(m,option(m).unit,each(target(m)))).join(' + ')+' each a week.</p>':'')+
+  (metrics().includes('energy_points')?'<p>'+esc(burnHintText(target('energy_points'),!team))+'</p>':'')+weekTable(guideWeeks(model,measures()),model.options);
+ const views={
+  aim:()=>[team?'What does your team need most right now?':'What do you want to work on?',aims.map(a=>card(`data-aim="${a.key}"`,a.icon,a.label,a.help,s.aim===a.key)).join('')],
+  way:()=>[team?'What could people do on any shift?':'How would you like to do it?',
+   (team?'<p>Nobody needs to be there at the same time. Choose one, or mix up to three.</p>':aim().ways.length>1?'<p>Choose one, or mix up to three.</p>':'')+(aim().ways.some(w=>w.m==='sleep')?'<p>Sleep counts from 6pm to 6pm, so it works after a night shift too.</p>':'')+aim().ways.map(w=>card(`data-way="${w.id}"`,'',w.label,w.help+(team?'<em>Counts '+(w.m==='reviews'?'skill activities':w.m==='sleep'?'nights of good sleep':w.m==='workouts'?'workout minutes':w.m==='energy_points'?'burn points':w.m==='strength'?'kg lifted':w.m==='pauses'?'mindful pauses':w.m==='steps'?'steps':'distance in km')+'</em>':''),s.ways.includes(w.id))).join(''),!s.ways.length],
+  level:()=>[team?'How much does your team do now?':'How much do you do now?',
+   (metrics().every(m=>new Set(levels(m)).size===1)?'':challengeLevels[kind].map(([label,help],i)=>card(`data-level="${i}"`,'',label+' · '+metrics().map(m=>guideAmount(m,option(m).unit,levels(m)[i])).join(' + ')+' a week',help,isLevel(i))).join(''))+
+   '<h3>Set your own weekly target</h3>'+metrics().map(m=>{const o=option(m),name=esc(goalMeasure(m).title),unit=guideAmount(m,o.unit,2).replace(/^2 /,'');
+    return `<div class="guide-own" role="group" aria-label="${name}"><span>${name}<small>From ${fmt(o.minimum)} to ${fmt(o.maximum)} ${unit}</small></span>
+    <div><button type="button" data-less="${m}" aria-label="Less, ${name}">−</button><input data-own="${m}" type="number" inputmode="decimal" min="${o.minimum}" max="${o.maximum}" step="${o.increment}" value="${target(m)}" aria-label="${name}, ${unit} a week"><button type="button" data-more="${m}" aria-label="More, ${name}">+</button></div></div>`}).join('')+
+   '<p class="guide-limit" role="alert"></p><div data-live>'+live()+'</div>'],
+  record:()=>['How will you record it?',
+   card('data-record="phone"','sync','Automatically from my phone','Uses the activities you choose to share. You can stop at any time',s.record==='phone')+
+   card('data-record="log"','member','I’ll log it myself','Add it from Log whenever you like',s.record==='log')+
+   (metrics().some(m=>!phoneMeasures.has(m))?'<p>Lifting and skills are always logged by you.</p>':''),!s.record],
+  people:()=>['How will you get people involved?',kickoffIdeas.map(([label,help],i)=>card(`data-idea="${i}"`,'',label,help,s.idea===i)).join('')],
+  check:()=>{
+   const weeks=guideWeeks(model,measures()),points=Math.round(weeks.reduce((n,w)=>n+w.share,0)*(team?100:10)*10)/10;
+   const factors=[...new Set(metrics().flatMap(m=>goalMeasure(m).factors))].map(factorCaption);
+   return [team?'Check your team challenge':'Check your challenge',
+    `<label class="guide-name">Name<input data-goal-title maxlength="60" value="${esc(s.title||(team&&s.ways.length===1?picked()[0].label:aim().name))}"></label><small>Keep private details out of the name.</small>
+    <dl><dt>${team?'Together':'Goal'}</dt><dd>${metrics().map(m=>esc(goalMeasure(m).title)+' · '+amount(m)+' a week').join('<br>')}</dd>${team?`<dt>Ideas</dt><dd>${picked().map(w=>w.label).join(' · ')}</dd>`:''}
+    <dt>Dates</dt><dd>${guideDate(model.eligible,true)} – ${guideDate(model.end,true)}</dd>
+    <dt>Supports</dt><dd>${factors.map(esc).join(' · ')}</dd>
+    <dt>Worth</dt><dd>Up to ${fmt(points)} ${team?'team ':''}points${metrics().length>1?', shared equally between activities':''}</dd></dl>
+    ${weekTable(weeks,model.options)}
+    <p>${model.auto?'It’s approved automatically. You can’t change it once it’s created.':'An admin will check it before it starts.'}${team?' Your whole team will see it.':''}</p>`];
+  }
+ };
+ function draw(focus){
+  const list=steps();s.step=Math.min(s.step,list.length-1);
+  if(s.step&&!aim())s.step=0;
+  const name=list[s.step],[title,content,blocked]=views[name]();
+  const last=name==='check';
+  box.innerHTML=`<section class="guide" aria-label="${team?'Create a team challenge':'Create your challenge'}">
+  <div class="guide-progress" role="img" aria-label="Step ${s.step+1} of ${list.length}">${list.map((_,i)=>`<i class="${i<=s.step?'on':''}"></i>`).join('')}</div>
+  <h2 tabindex="-1">${title}</h2>${content}
+  <div class="guide-actions">${s.step?'<button type="button" class="btn ghost" data-guide-back>Back</button>':''}
+  ${name==='aim'?'':`<button type="button" class="btn primary" data-guide-next ${blocked?'disabled':''}>${last?(model.auto?'Create challenge':'Send for approval'):'Next'}</button>`}</div></section>`;
+  const q=a=>box.querySelectorAll('['+a+']');
+  const go=n=>{s.step+=n;draw(true)};
+  q('data-aim').forEach(b=>b.onclick=()=>{
+   if(s.aim!==b.dataset.aim){s.aim=b.dataset.aim;s.title='';s.record='';s.custom={};s.level=1;s.ways=aim().ways.length===1?[aim().ways[0].id]:[]}
+   go(1);
+  });
+  q('data-way').forEach(b=>b.onclick=()=>{
+   const m=b.dataset.way;
+   s.ways=s.ways.includes(m)?s.ways.filter(x=>x!==m):[...s.ways,m].slice(-3);keep('data-way',m);
+  });
+  q('data-level').forEach(b=>b.onclick=()=>{s.level=+b.dataset.level;s.custom={};keep('data-level',s.level)});
+  // Typing updates the breakdown without redrawing, so the keyboard stays open.
+  const own=()=>{
+   const bad=[...q('data-own')].find(x=>{const n=x.value===''?NaN:+x.value,o=option(x.dataset.own),k=o.increment<1?10:1;return !(n>=+o.minimum&&n<=+o.maximum&&Math.abs(n*k-Math.round(n*k))<1e-6)});
+   box.querySelector('.guide-limit').textContent=bad?`Choose ${bad.step<1?'a number':'a whole number'} from ${fmt(bad.min)} to ${fmt(bad.max)}.`:'';
+   box.querySelector('[data-guide-next]').disabled=!!bad;
+   if(!bad){for(const x of q('data-own'))s.custom[x.dataset.own]=+x.value;box.querySelector('[data-live]').innerHTML=live();q('data-level').forEach(b=>b.setAttribute('aria-pressed',isLevel(+b.dataset.level)))}
+  };
+  q('data-own').forEach(x=>x.oninput=own);
+  for(const [attr,sign] of [['data-less',-1],['data-more',1]])q(attr).forEach(b=>b.onclick=()=>{
+   const m=b.getAttribute(attr),x=box.querySelector(`[data-own="${m}"]`);x.value=tidy(m,(x.value===''?target(m):+x.value)+sign*nudge(m));own();
+  });
+  q('data-record').forEach(b=>b.onclick=()=>{s.record=b.dataset.record;keep('data-record',s.record)});
+  q('data-idea').forEach(b=>b.onclick=()=>{s.idea=+b.dataset.idea;keep('data-idea',s.idea)});
+  const field=box.querySelector('[data-goal-title]'),next=box.querySelector('[data-guide-next]');
+  if(field)field.oninput=()=>{s.title=field.value;next.disabled=field.value.trim().length<3};
+  if(next)next.onclick=()=>last?submit({title:(field.value||'').trim(),measures:measures()}):go(1);
+  box.querySelector('[data-guide-back]')?.addEventListener('click',()=>go(-1));
+  if(focus){const h=box.querySelector('h2');h.focus({preventScroll:true});box.querySelector('.guide').scrollIntoView({block:'nearest'})}
+ }
+ // Redraw without losing the keyboard position.
+ function keep(attr,value){draw();box.querySelector(`[${attr}="${value}"]`)?.focus({preventScroll:true})}
+ draw();
+}
+// What to do next, shown once the challenge exists.
+function guideNext(key,team){
+ const s=guideMemory.get(key);
+ if(!s?.aim)return '';
+ if(team){const [label,,message]=kickoffIdeas[s.idea],a=challengeAims.team.find(x=>x.key===s.aim),ideas=a.ways.filter(([m],i)=>s.ways.includes(m+i)).map(w=>w[1]);return `<div class="guide-next"><b>${label}</b><p>“We’ve started a team challenge: ${ideas.join(', ')}. ${message}”</p><button type="button" class="btn ghost" data-copy-kickoff>Copy message</button><span role="status" data-copied></span></div>`}
+ if(s.record!=='phone')return '';
+ const on=typeof backgroundSelection==='function'&&background.consent?backgroundSelection().map(r=>r.metric):[];
+ return s.ways.filter(m=>phoneMeasures.has(m)).every(m=>on.includes(m))?'<p>Your phone already sends this automatically.</p>':'<div class="guide-next"><p>Choose what your phone shares so this updates automatically.</p><button type="button" class="btn ghost" data-view="review">Open Activity</button></div>';
+}
+
 const staffAvailable=()=>state.authUser&&state.workspaceAccess?.some(a=>a.active&&['workspace_admin','team_rep','organisation_admin'].includes(a.role));
+// A team leader's tools stay open, as they do on their phone. Administrators keep the short session.
+const leaderOnly=()=>staffAvailable()&&state.workspaceAccess.filter(a=>a.active).every(a=>a.role==='team_rep');
 function staffButton(){return '<button type="button" class="btn navy" data-open-leader>Team leader →</button>'}
 function memberAdmin(host,teams,initial,request,pairOnly=false){
  let team=initial,rows=[],query='',busy=false;
@@ -3252,7 +3800,7 @@ function memberAdmin(host,teams,initial,request,pairOnly=false){
  const btn=(key,text,primary=false)=>`<button type="button" class="btn ${primary?'primary':'ghost'}" data-admin="${key}">${esc(text)}</button>`;
  const on=(key,fn)=>host.querySelector('[data-admin="'+key+'"]').onclick=fn;
  const options=id=>teams.map(t=>`<option value="${esc(t.id)}" ${t.id===id?'selected':''}>${esc(t.name)}</option>`).join('');
- const identity=r=>`<h3>${esc(r.name)}</h3><p>${esc(name(team))} · ${esc(r.code||'')} · ${r.active?'Active':'Disabled'}</p>`;
+ const identity=r=>`<h3>${esc(r.name)}</h3><p>${esc(name(team))} · ${esc(r.code||'')} · ${r.active?'Active':'Disabled'}${r.leader?' · Team leader':''}</p>`;
  async function run(op='list',payload={}){
   if(busy||!host.isConnected)return;
   host.dispose?.();busy=true;host.setAttribute('aria-busy','true');host.textContent='Checking…';
@@ -3268,7 +3816,7 @@ function memberAdmin(host,teams,initial,request,pairOnly=false){
     const pin=host.querySelector('.admin-pin');
     const expiry=setTimeout(()=>{pin.textContent='Expired'},600000);
     host.dispose=()=>{clearTimeout(expiry);pin.textContent='';delete host.dispose};
-   }else host.innerHTML='<p role="status">Change saved.</p>'+btn('done','Back to members',true);
+   }else host.innerHTML='<p role="status">'+(op==='lead'?'Saved. The tools appear next time they open the app. For the website, open them again and add their website sign-in.':'Change saved.')+'</p>'+btn('done','Back to members',true);
    on('done',()=>run());
   }catch(e){
    if(!host.isConnected)return;
@@ -3282,7 +3830,7 @@ function memberAdmin(host,teams,initial,request,pairOnly=false){
   function draw(){
    const box=host.querySelector('#admin-results');
    box.innerHTML=rows.map((r,i)=>(r.name+' '+(r.code||'')).toLowerCase().includes(query.toLowerCase().trim())?
-    `<button class="my-line" data-person="${i}"><span><b>${esc(r.name)}</b><small>${esc(r.code||'')} · ${pairOnly?'Link phone':!r.active?'Disabled':r.linked?'Linked':r.pending?'Code issued':'No phone'}</small></span>›</button>`:'').join('')||'<p>No matching members</p>';
+    `<button class="my-line" data-person="${i}"><span><b>${esc(r.name)}</b><small>${r.leader?'Team leader · ':''}${esc(r.code||'')} · ${pairOnly?'Link phone':!r.active?'Disabled':r.linked?'Linked':r.pending?'Code issued':'No phone'}</small></span>›</button>`:'').join('')||'<p>No matching members</p>';
    box.querySelectorAll('[data-person]').forEach(b=>b.onclick=()=>edit(rows[b.dataset.person]));
   }
   host.querySelector('input').oninput=e=>{query=e.target.value;draw()};draw();
@@ -3311,12 +3859,31 @@ function memberAdmin(host,teams,initial,request,pairOnly=false){
    finally{busy=false;form.querySelector('button').disabled=false}
   };
  }
+ // One website sign-in per leader. The server refuses administrators and sign-ins already in use.
+ async function website(r){
+  if(busy)return;
+  busy=true;host.textContent='Checking…';let logins;
+  try{logins=await request('logins',team,{})}catch{logins=null}finally{busy=false}
+  if(!host.isConnected)return;
+  if(!Array.isArray(logins)){host.innerHTML='<p role="alert">Could not load website sign-ins.</p>'+btn('back','Back');on('back',()=>edit(r));return}
+  logins.sort((a,b)=>(b.team===team)-(a.team===team)||a.email.localeCompare(b.email));
+  host.innerHTML=`<section class="my-box">${identity(r)}
+   <p>Choose the email ${esc(r.name)} uses on the KUDOS website. It gets the same team leader tools, for ${esc(name(team))} only.</p>
+   <label>Website sign-in<select data-login><option value="">${r.login?'Remove '+esc(r.login):'Choose an email'}</option>${logins.map(l=>`<option value="${esc(l.id)}">${esc(l.email)}${l.team&&l.team!==team?' · now '+esc(name(l.team)):''}</option>`).join('')}</select></label>
+   <p>Not listed? Create their account under Admin → Access accounts first. Admins already have these tools.</p>
+   ${btn('cancel','Cancel')}${btn('confirm','Save',true)}</section>`;
+  window.scrollTo(0,0);
+  const pick=host.querySelector('[data-login]'),save=host.querySelector('[data-admin=confirm]');
+  pick.onchange=()=>{save.disabled=!pick.value&&!r.login};pick.onchange();
+  on('cancel',()=>edit(r));on('confirm',()=>run('login',{id:r.id,rev:r.rev,login:pick.value}));
+ }
  function edit(r){
   if(pairOnly)return pair(r);
-  const actions={rename:'Save name',move:'Move team',issue:'Link phone',revoke:'Revoke phone',disable:'Disable profile',enable:'Restore profile'};
+  const actions={rename:'Save name',move:'Move team',issue:'Link phone',revoke:'Revoke phone',disable:'Disable profile',enable:'Restore profile',lead:'Make team leader',unlead:'Remove as team leader'};
   host.innerHTML=`<section class="my-box">${identity(r)}
    <label>Name<input autocomplete="off" maxlength="100" value="${esc(r.name)}"></label>${btn('rename',actions.rename)}
-   ${r.active?`<label>Team<select>${options(team)}</select></label>${btn('move',actions.move)}${btn('pair',actions.issue,true)}${btn('issue','Older app code')}`:''}
+   ${r.active?`<label>Team<select>${options(team)}</select></label>${btn('move',actions.move)}${btn('pair',actions.issue,true)}${btn('issue','Older app code')}${r.leader==null?'':btn(r.leader?'unlead':'lead',r.leader?actions.unlead:actions.lead)}
+   ${r.leader&&r.login!==undefined?`<p>Website sign-in · ${r.login?esc(r.login):'None yet'}</p>${btn('website',r.login?'Change website sign-in':'Add website sign-in')}`:''}`:''}
    ${r.linked||r.pending?btn('revoke',actions.revoke):''}
    ${r.active?btn('disable',actions.disable):btn('enable',actions.enable)}
    <p role="alert"></p>${btn('back','Back to members')}</section>`;
@@ -3324,13 +3891,14 @@ function memberAdmin(host,teams,initial,request,pairOnly=false){
   host.querySelectorAll('[data-admin]:not([data-admin=back])').forEach(b=>b.onclick=()=>{
    const op=b.dataset.admin,field=host.querySelector('input').value.trim(),dest=host.querySelector('select')?.value;
    if(op==='pair')return pair(r);
+   if(op==='website')return website(r);
    if(op==='move'&&dest===team||op==='rename'&&(!field||field===r.name||/[<>]/.test(field))){
     host.querySelector('[role=alert]').textContent=op==='move'?'Choose another team.':'Enter a different valid name.';return;
    }
    const f={id:r.id,rev:r.rev};
    if(op==='move')f.team=dest;
    if(op==='rename')f.name=field;
-   const warnings={move:'Move to '+name(dest)+'? This revokes phone access and may affect standings.',rename:'Change name to '+field+'?',issue:'Create a private code? Using it replaces the current phone.',revoke:'Disconnect the phone and cancel unused codes?',disable:'Hide this profile and revoke phone access? Standings may change.',enable:'Restore this profile? The member must link again.'};
+   const warnings={move:'Move to '+name(dest)+'? This revokes phone access and may affect standings.',rename:'Change name to '+field+'?',issue:'Create a private code? Using it replaces the current phone.',revoke:'Disconnect the phone and cancel unused codes?',disable:'Hide this profile and revoke phone access? Standings may change.',enable:'Restore this profile? The member must link again.',lead:'Make team leader of '+name(team)+'? They can create and change this team’s challenges from their own phone, with no extra sign-in.',unlead:'Remove as team leader? Their phone loses the team leader tools straight away.'};
    host.innerHTML=`<section class="my-box">${identity(r)}<p>${esc(warnings[op])}</p>${btn('cancel','Cancel')}${btn('confirm',actions[op],true)}</section>`;
    window.scrollTo(0,0);on('cancel',()=>edit(r));on('confirm',()=>run(op,f));
   });
@@ -3340,16 +3908,17 @@ function memberAdmin(host,teams,initial,request,pairOnly=false){
 
 function openStaff(){
  if(!staffAvailable()||document.querySelector('#staff-tools'))return;
- const host=document.createElement('dialog'),actor=state.authUser.id;
+ const host=document.createElement('dialog'),actor=state.authUser.id,own=leaderOnly();
+ const hidden=()=>document.hidden&&!own;
  host.id='staff-tools';host.setAttribute('aria-label','Team leader');
  document.body.append(host);host.showModal();
  async function rpc(name,args){
-  if(!host.open||document.hidden||state.authUser?.id!==actor)throw Error('denied');
+  if(!host.open||hidden()||state.authUser?.id!==actor)throw Error('denied');
   const {data:{session}}=await supabase.auth.getSession();
   if(!host.open||session?.user?.id!==actor)throw Error('denied');
   const {data,error}=await supabase.rpc(name,args);
   if(error)throw Error(error.code==='42501'?'denied':error.message);
-  if(!host.open||document.hidden||state.authUser?.id!==actor)throw Error('denied');
+  if(!host.open||hidden()||state.authUser?.id!==actor)throw Error('denied');
   return data;
  }
  const call=name=>(op,squad,payload={})=>rpc(name,{op,squad,payload});
@@ -3358,12 +3927,13 @@ function openStaff(){
   terms:(action,payload={})=>rpc('manage_kudos_terms',{action,payload}),
   extras:args=>rpc('mobile_extra_challenge',{...args,secret:null}),logout(){}};
  api.login=()=>api.call('teams',null);
+ api.phone=()=>own;
  const panel=leaderPanel(api,()=>{
   if(!host.open)return;
   host.innerHTML='<button class="btn ghost" data-dismiss>Close</button>'+panel.view();
   host.querySelector('[data-dismiss]').onclick=()=>host.close();panel.bind();host.scrollTop=0;
  });
- const hide=()=>{if(document.hidden)host.close()};
+ const hide=()=>{if(hidden())host.close()};
  document.addEventListener('visibilitychange',hide);
  const subscription=supabase.auth.onAuthStateChange((event,session)=>{
   if(event==='SIGNED_OUT'||(session&&session.user.id!==actor))host.close();

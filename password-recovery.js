@@ -15,7 +15,7 @@ function recoveryMarkup(message='') {
     <div class="modal-backdrop" id="kudos-password-reset-modal">
       <div class="modal">
         <h2>Set a new KUDOS password</h2>
-        <p class="challenge-desc">Choose a new password for your Rep/Admin account.</p>
+        <p class="challenge-desc">Choose a new password for your Team leader/Admin account.</p>
         ${message ? `<div class="notice">${esc(message)}</div>` : ''}
         <form id="kudos-password-reset-form">
           <div class="field">

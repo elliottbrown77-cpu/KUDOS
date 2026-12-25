@@ -44,7 +44,7 @@
     }
     #kudos-notification-optin .btn{margin:0}
   </style>
-<link rel="stylesheet" href="member.css?v=2"></head>
+<link rel="stylesheet" href="member.css?v=match-1"></head>
 <body>
   <div id="app"></div>
   <div id="kudos-install-prompt" role="region" aria-label="Install KUDOS">
@@ -94,10 +94,10 @@
         : false;
       if (previewHandled) return;
 
-      await import('./app.js?v=manual-2');
+      await import('./app.js?v=match-1');
       await import('./profile-team-first.js?v=team-first-2');
-      await import('./challenge-teams.js?v=team-selector-2');
-      await import('./rep-admin.js?v=recipient-1');
+      await import('./challenge-teams.js?v=match-1');
+      await import('./rep-admin.js?v=match-1');
       await import('./push-notifications.js?v=push-onboarding-3');
     }
 

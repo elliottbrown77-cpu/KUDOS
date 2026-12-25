@@ -98,13 +98,13 @@ if (READY) {
               return `
                 <label class="team-choice ${locked ? 'locked-team' : ''}">
                   <input type="checkbox" name="challenge_team_ids" value="${esc(t.id)}" checked ${locked ? 'disabled data-required-rep-team="true"' : ''}>
-                  <span>${esc(t.name)}${locked ? ' • your Rep team' : ''}</span>
+                  <span>${esc(t.name)}${locked ? ' • your team' : ''}</span>
                 </label>`;
             }).join('')}
           </div>
         </div>
         <div class="help">${isRepMode
-          ? 'Your Rep team must remain included. Leave All teams selected for a CHF-wide challenge, or untick other teams for a smaller comparison group.'
+          ? 'Your team must remain included. Leave All teams selected for a CHF-wide challenge, or untick other teams for a smaller comparison group.'
           : 'Leave All teams selected for a CHF-wide challenge, or untick teams to create one directly comparable challenge across a selected group.'}</div>
       </div>
     `;
@@ -119,17 +119,17 @@ if (READY) {
   async function showChallengeModal() {
     const ctx = await context();
     if (!ctx.user || !ctx.appUser || !['rep','admin'].includes(ctx.appUser.role)) {
-      throw new Error('Rep or Administrator sign-in is required.');
+      throw new Error('Team leader or Administrator sign-in is required.');
     }
 
     const mode = getActingMode(ctx.appUser);
-    if (!['rep','admin'].includes(mode)) throw new Error('Switch to Rep or Admin mode to create a challenge.');
+    if (!['rep','admin'].includes(mode)) throw new Error('Switch to Team leader or Admin mode to create a challenge.');
 
     const [teams, psfRows] = await Promise.all([activeTeams(), psfs()]);
     const repTeamId = ctx.appUser.team_id || ctx.profile?.team_id || '';
 
     if (mode === 'rep' && !repTeamId) {
-      throw new Error('Rep mode needs a Rep team. Assign one in Admin access, or choose an individual profile attached to a team.');
+      throw new Error('Team leader mode needs a team. Assign one in Admin access, or choose an individual profile attached to a team.');
     }
 
     addStyles();
@@ -143,7 +143,7 @@ if (READY) {
           <div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start">
             <div>
               <h2 style="margin-bottom:4px">Create shared challenge</h2>
-              <div class="help">${mode === 'admin' ? 'Administrator mode • global scope' : 'Performance Rep mode • shared team challenge'}</div>
+              <div class="help">${mode === 'admin' ? 'Administrator mode • global scope' : 'Team leader mode • shared team challenge'}</div>
             </div>
             <button class="btn ghost compact" type="button" data-close-shared-challenge>Close</button>
           </div>
@@ -208,7 +208,7 @@ if (READY) {
         const selectedTeamIds = boxes.filter(b => b.checked).map(b => b.value);
         if (!selectedTeamIds.length) throw new Error('Select at least one team.');
         if (mode === 'rep' && !selectedTeamIds.includes(repTeamId)) {
-          throw new Error('Your Rep team must be included.');
+          throw new Error('Your team must be included.');
         }
 
         const payload = {

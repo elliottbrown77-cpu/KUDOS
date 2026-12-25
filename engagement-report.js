@@ -66,11 +66,11 @@
     const suggestions=[];
     const suggest=(heading,body)=>{if(suggestions.length<3)suggestions.push({heading,body});};
     const falling=[...movement].reverse().find(t=>t.change<-.08);
-    if(falling)suggest('Rebuild participation',`${falling.team_name} participation fell ${Math.abs(falling.change*100).toFixed(1)} percentage points. Ask its Rep to run a brief team check-in and invite someone new to log an action.`);
+    if(falling)suggest('Rebuild participation',`${falling.team_name} participation fell ${Math.abs(falling.change*100).toFixed(1)} percentage points. Ask its Team leader to run a brief team check-in and invite someone new to log an action.`);
     const quiet=[...teamList].filter(t=>t.members>0&&t.rate<.25).sort((a,b)=>a.rate-b.rate)[0];
     if(quiet)suggest('Widen involvement',`${quiet.team_name} engaged ${quiet.contributors} of ${quiet.members} members. Set a simple one-action goal and demonstrate how to record it.`);
     const dormant=challengeList.find(c=>c.actions===0&&c.previous>0);
-    if(dormant)suggest('Restart a dormant challenge',`${dormant.title} had ${dormant.previous} actions last week but none this week. Give Reps a concrete example of a qualifying entry.`);
+    if(dormant)suggest('Restart a dormant challenge',`${dormant.title} had ${dormant.previous} actions last week but none this week. Give Team leaders a concrete example of a qualifying entry.`);
     const recognition=add(now,'recognition_actions');
     if(recognition<Math.max(2,Math.ceil((data?.teams||[]).length/2)))
       suggest('Make recognition routine',`Only ${recognition} recognition entries were recorded. Invite each team to recognise someone during its weekly brief.`);
@@ -78,8 +78,8 @@
     if(innovation<Math.max(2,Math.ceil((data?.teams||[]).length/2)))
       suggest('Prompt improvement ideas',`Only ${innovation} innovation submissions were recorded. Ask each team for one small way to remove friction.`);
     if(suggestions.length<3&&add(now,'actions')<add(before,'actions'))
-      suggest('Recover logging momentum',`Logged activity fell from ${add(before,'actions')} to ${add(now,'actions')} actions. Send Reps a midweek reminder and share a simple example.`);
-    if(top&&suggestions.length<3)suggest('Copy the strongest habit',`${top.team_name} leads on participation. Ask its Rep to share one practice that other teams could trial.`);
+      suggest('Recover logging momentum',`Logged activity fell from ${add(before,'actions')} to ${add(now,'actions')} actions. Send Team leaders a midweek reminder and share a simple example.`);
+    if(top&&suggestions.length<3)suggest('Copy the strongest habit',`${top.team_name} leads on participation. Ask its Team leader to share one practice that other teams could trial.`);
     if(suggestions.length<3)suggest('Grow challenge variety',`${challengeList.filter(c=>c.actions>0).length} challenges recorded activity. Encourage teams to try one additional challenge type next week.`);
     return {panels:panels.slice(0,4),suggestions:suggestions.slice(0,3)};
   }

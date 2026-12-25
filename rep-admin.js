@@ -1,4 +1,4 @@
-const KUDOS_REP_TOOLS_VERSION = '2026-12-17.2';
+const KUDOS_REP_TOOLS_VERSION = '2026-12-25.1';
 
 const CFG = window.KUDOS_CONFIG || {};
 const SUPABASE_KEY = CFG.SUPABASE_PUBLISHABLE_KEY || CFG.SUPABASE_ANON_KEY || '';
@@ -25,7 +25,7 @@ if (!READY) {
     const main = document.querySelector('#app main');
     if (!main) return null;
     const headings = [...main.querySelectorAll('.section-title h2, h2')];
-    const found = headings.some(h => /Performance Representative\s*\/\s*Admin/i.test(h.textContent || ''));
+    const found = headings.some(h => /Team leader\s*\/\s*Admin/i.test(h.textContent || ''));
     return found ? main : null;
   }
 
@@ -131,7 +131,7 @@ if (!READY) {
 
   function modeLabel(mode) {
     if (mode === 'admin') return 'Administrator';
-    if (mode === 'rep') return 'Performance Rep';
+    if (mode === 'rep') return 'Team leader';
     return 'Individual';
   }
 
@@ -139,7 +139,7 @@ if (!READY) {
     const repTeam = teams.find(t => t.id === repTeamId);
     const buttons = [
       `<button class="btn ${mode==='individual'?'primary':'ghost'} acting-mode-btn" data-kudos-acting-mode="individual">Individual</button>`,
-      `<button class="btn ${mode==='rep'?'primary':'ghost'} acting-mode-btn" data-kudos-acting-mode="rep" ${repTeamId?'':'disabled'}>Rep</button>`,
+      `<button class="btn ${mode==='rep'?'primary':'ghost'} acting-mode-btn" data-kudos-acting-mode="rep" ${repTeamId?'':'disabled'}>Team leader</button>`,
       ['admin','org_admin'].includes(ctx.appUser?.role)
         ? `<button class="btn ${mode==='admin'?'primary':'ghost'} acting-mode-btn" data-kudos-acting-mode="admin">${ctx.appUser?.role==='org_admin'?'Organisation Admin':'Admin'}</button>`
         : ''
@@ -152,8 +152,8 @@ if (!READY) {
         : 'Normal KUDOS member view • choose an individual profile from the profile button.';
     } else if (mode === 'rep') {
       context = repTeam
-        ? `Team-scoped Rep context • ${esc(repTeam.name)}`
-        : 'No Rep team is assigned. An Admin can set the Rep team in Access accounts.';
+        ? `Team leader view • ${esc(repTeam.name)}`
+        : 'No team is assigned. An Admin can set the team in Access accounts.';
     } else {
       context = 'Global Administrator context • not tied to your individual profile or team.';
     }
@@ -462,7 +462,7 @@ if (!READY) {
 
   function kudosAdminSections(globalAdmin, accountAdmin, repMode=false) {
     if(repMode) {
-      // Only the controls that were already available in Rep mode.
+      // Only the controls that were already available in Team leader mode.
       return [
         {id:'overview',label:'Overview',icon:'⌂',description:'Choose a team management area'},
         {id:'teams',label:'Teams',icon:'♧',description:'Team details and member phone linking'},
@@ -555,7 +555,7 @@ if (!READY) {
       </button>`).join('');
     return `
       <div class="card kudos-admin-intro">
-        <h3>${repMode ? 'Performance Rep overview' : 'Administration overview'}</h3>
+        <h3>${repMode ? 'Team leader overview' : 'Administration overview'}</h3>
         <p>Select an area below to manage ${repMode ? 'your team' : 'KUDOS'}. Use Back to overview to choose another section.</p>
         <div class="kudos-admin-shortcut-grid">
           ${globalAdmin && !repMode ? `<a class="kudos-admin-shortcut" href="./tv.apk" download="KUDOS-Display.apk" style="text-decoration:none">
@@ -628,7 +628,7 @@ if (!READY) {
           <div class="admin-access-metric"><b>${platform.organisations.length}</b><span>Organisations</span></div>
           <div class="admin-access-metric"><b>${teams.length}</b><span>Teams</span></div>
           <div class="admin-access-metric"><b>${roleCounts.workspace_admin || 0}</b><span>Workspace admins</span></div>
-          <div class="admin-access-metric"><b>${roleCounts.team_rep || 0}</b><span>Scoped team reps</span></div>
+          <div class="admin-access-metric"><b>${roleCounts.team_rep || 0}</b><span>Team leaders</span></div>
         </div>
         <div class="notice">The hierarchy is now separate from team identity. 846, 845, 847 and CHF HQ can each contain their own teams, while higher-level reporting can roll up through CHF and FAA.</div>
         <div class="table-wrap" style="margin-top:12px">
@@ -684,7 +684,7 @@ if (!READY) {
             ${platform.directory.map(d=>`<option value="${esc(d.auth_user_id)}">${esc(d.email)}</option>`).join('')}
           </select></div>
           <div class="field"><label>Role</label><select name="role" id="kudos-platform-access-role" required>
-            <option value="team_rep">Team Rep</option>
+            <option value="team_rep">Team leader</option>
             <option value="organisation_admin">Organisation Admin</option>
             <option value="workspace_admin">Workspace Admin</option>
             <option value="safety_manager">Safety Manager</option>
@@ -700,7 +700,7 @@ if (!READY) {
           </select></div>
           <button class="btn navy" type="submit">Add scope</button>
         </form>
-        <div class="help" style="margin-top:10px">Workspace Admin = all CHF Performance data. Organisation Admin = selected organisation and all child units. Team Rep = selected team only. Report Viewer = read-only reporting scope.</div>
+        <div class="help" style="margin-top:10px">Workspace Admin = all CHF Performance data. Organisation Admin = selected organisation and all child units. Team leader = selected team only. Report Viewer = read-only reporting scope.</div>
       </div>
 
       <div class="card rep-tool-card admin-scroll-card">
@@ -737,7 +737,7 @@ if (!READY) {
     const teamId = String(fd.get('team_id') || '').trim() || null;
     if (!authUserId) throw new Error('Choose an account.');
     if (!['workspace_admin','organisation_admin','team_rep','report_viewer','safety_manager','innovation_manager','recognition_manager'].includes(role)) throw new Error('Choose a valid platform role.');
-    if (role === 'team_rep' && !teamId) throw new Error('Choose a team for a Team Rep.');
+    if (role === 'team_rep' && !teamId) throw new Error('Choose a team for a Team leader.');
     if (['organisation_admin','report_viewer'].includes(role) && !organisationId) throw new Error('Choose an organisation for this role.');
     const record = {
       auth_user_id: authUserId,
@@ -1001,7 +1001,7 @@ if (!READY) {
     return `
       <div class="section-title"><h2>Team names</h2><p>${isFullAdmin ? 'Manage display names for all teams' : 'Manage your team display name'}</p></div>
       <div class="card rep-tool-card">
-        <div class="notice">The underlying Team 1–8 identity is retained for profiles, challenges and reporting. ${isFullAdmin ? 'Admins can edit all team display names.' : 'Reps can edit only their assigned team.'}</div>
+        <div class="notice">The underlying Team 1–8 identity is retained for profiles, challenges and reporting. ${isFullAdmin ? 'Admins can edit all team display names.' : 'Team leaders can edit only their assigned team.'}</div>
         <div class="table-wrap" style="margin-top:12px">
           <table class="rep-tool-table">
             <thead><tr><th>Team</th><th>Display name</th><th></th></tr></thead>
@@ -1016,8 +1016,8 @@ if (!READY) {
   async function saveTeamNickname(teamId, nickname) {
     const ctx = await getContext();
     const role = ctx.appUser?.role;
-    if (!['admin','org_admin','rep'].includes(role)) throw new Error('Rep or Administrator permission is required.');
-    if (role === 'rep' && ctx.appUser?.team_id !== teamId) throw new Error('Reps can only rename their own team.');
+    if (!['admin','org_admin','rep'].includes(role)) throw new Error('Team leader or Administrator permission is required.');
+    if (role === 'rep' && ctx.appUser?.team_id !== teamId) throw new Error('Team leaders can only rename their own team.');
     const clean = String(nickname || '').trim();
     const { data, error } = await db
       .from('teams')
@@ -1409,7 +1409,7 @@ if (!READY) {
       <div class="card rep-tool-card">
         <div class="notice">${canAdd
           ? 'Admins can add or deduct KUDOS points when a manual correction or award is required. Every adjustment requires a reason and is retained in the audit history.'
-          : 'Performance Reps can deduct points for their own team when a correction is required. Additions are restricted to Administrators.'}</div>
+          : 'Team leaders can deduct points for their own team when a correction is required. Additions are restricted to Administrators.'}</div>
         <form id="kudos-point-adjustment-form" class="rep-tool-form ${canAdd ? 'admin-adjustment-form' : ''}" style="margin-top:14px">
           <div class="field">
             <label>Person</label>
@@ -1583,7 +1583,7 @@ if (!READY) {
       <p class="help">Distance and steps use the existing team target. Sleep earns one night and nutrition earns one day when the member meets the agreed range. Leave the optional upper limit blank for a minimum only. A missing reading earns nothing.</p>
       <label>Daily minimum (minutes asleep or kcal logged)<input type="number" name="mobile_min" min="1" step="1" value="${esc(c.mobile_min??'')}"></label>
       <label>Optional upper limit<input type="number" name="mobile_max" min="1" step="1" value="${esc(c.mobile_max??'')}"></label>
-      <p class="help">Sleep uses noon yesterday to noon today. Food uses a completed calendar day. Both use London time. The team target above is the total qualifying nights or days, separate from each person's daily threshold.</p>
+      <p class="help">Sleep uses 6pm yesterday to 6pm today. Food uses a completed calendar day. Both use London time. The team target above is the total qualifying nights or days, separate from each person's daily threshold.</p>
     </fieldset>`;
   }
   function mobileChanges(fd,unit){
@@ -2003,7 +2003,7 @@ if (!READY) {
         <td>
           <select class="access-role-select" data-access-role="${esc(d.auth_user_id)}">
             <option value="" ${!role?'selected':''}>No access</option>
-            <option value="rep" ${role==='rep'?'selected':''}>Rep</option>
+            <option value="rep" ${role==='rep'?'selected':''}>Team leader</option>
             <option value="admin" ${role==='admin'?'selected':''}>Admin</option>
           </select>
         </td>
@@ -2037,21 +2037,21 @@ if (!READY) {
     }).join('');
 
     return `
-      <div class="section-title"><h2>Admin dashboard</h2><p>Manage Rep and Admin access inside KUDOS</p></div>
+      <div class="section-title"><h2>Admin dashboard</h2><p>Manage Team leader and Admin access inside KUDOS</p></div>
       <div class="card rep-tool-card">
         <div class="admin-access-grid">
           <div class="admin-access-metric"><b>${admins}</b><span>Administrators</span></div>
-          <div class="admin-access-metric"><b>${reps}</b><span>Performance Reps</span></div>
+          <div class="admin-access-metric"><b>${reps}</b><span>Team leaders</span></div>
           <div class="admin-access-metric"><b>${unassigned}</b><span>Unassigned access accounts</span></div>
         </div>
 
-        <h3>Create a Rep or Admin account</h3>
-        <div class="notice">Use this form only for a new email address. If the person already has a KUDOS login, find the email under <strong>Access accounts</strong> below, choose <strong>Admin</strong> or <strong>Rep</strong>, then select <strong>Save</strong>. Share new account passwords securely.</div>
+        <h3>Create a Team leader or Admin account</h3>
+        <div class="notice">Use this form only for a new email address. If the person already has a KUDOS login, find the email under <strong>Access accounts</strong> below, choose <strong>Admin</strong> or <strong>Team leader</strong>, then select <strong>Save</strong>. Share new account passwords securely.</div>
         <form id="kudos-access-invite-form" class="admin-invite-form" style="margin-top:14px">
           <div class="field"><label>Email</label><input name="email" type="email" required autocomplete="email" placeholder="name@example.com"></div>
           <div class="field"><label>Temporary password</label><input name="password" type="password" minlength="10" required autocomplete="new-password" placeholder="At least 10 characters"></div>
           <div class="field"><label>Role</label><select name="role" id="kudos-invite-role">
-            <option value="rep">Team Rep</option>
+            <option value="rep">Team leader</option>
             <option value="organisation_admin">Organisation Admin</option>
             <option value="admin">Workspace Admin</option>
             <option value="safety_manager">Safety Manager</option>
@@ -2070,6 +2070,7 @@ if (!READY) {
       <div class="section-title"><h2>Access accounts</h2><p>Grant, change or revoke KUDOS management access</p></div>
       <div class="card rep-tool-card">
         <div class="notice">To upgrade an existing login, choose its role and select Save. You can also set or reset its password here. Revoking access removes its KUDOS role but not the login.</div>
+        <div class="help" style="margin-top:10px">A team leader has the same role in the app and here. Open <strong>Team leader → Manage members</strong>, choose the person, select <strong>Make team leader</strong>, then add their website sign-in. Removing either one ends both.</div>
         <div class="field" style="margin-top:12px;margin-bottom:0">
           <label for="kudos-access-search">Find an existing account</label>
           <input id="kudos-access-search" type="search" autocomplete="off" placeholder="Search by email address" aria-controls="kudos-access-account-rows">
@@ -2077,7 +2078,7 @@ if (!READY) {
         <div class="help" id="kudos-access-search-count" aria-live="polite" style="margin:7px 0">Showing ${data.directory.length} accounts</div>
         <div class="table-wrap" style="margin-top:12px">
           <table class="rep-tool-table">
-            <thead><tr><th>Email</th><th>Last sign-in</th><th>Role</th><th>Rep team</th><th></th></tr></thead>
+            <thead><tr><th>Email</th><th>Last sign-in</th><th>Role</th><th>Team</th><th></th></tr></thead>
             <tbody id="kudos-access-account-rows">${directoryRows || '<tr><td colspan="5"><div class="empty compact-empty">No access accounts found.</div></td></tr>'}</tbody>
           </table>
         </div>
@@ -2109,22 +2110,37 @@ if (!READY) {
 
 
   async function saveAccessRecord(userId, role, teamId) {
-    if (!['rep','admin'].includes(role)) throw new Error('Choose Rep or Admin.');
-    if (role === 'rep' && !teamId) throw new Error('Choose a Rep team.');
+    if (!['rep','admin'].includes(role)) throw new Error('Choose Team leader or Admin.');
+    if (role === 'rep' && !teamId) throw new Error('Choose a team.');
     const record = {
       auth_user_id: userId,
       role,
       team_id: teamId || null
     };
+    if (role === 'rep') {
+      const [current, team] = await Promise.all([
+        db.from('workspace_access').select('*').eq('auth_user_id', userId).eq('role', 'team_rep').eq('active', true),
+        db.from('teams').select('id,workspace_id').eq('id', teamId).single()
+      ]);
+      if (current.error || team.error) throw current.error || team.error;
+      if (current.data.length !== 1 || current.data[0].team_id !== teamId) {
+        const cleared = await db.from('workspace_access').delete().eq('auth_user_id', userId).eq('role', 'team_rep');
+        if (cleared.error) throw cleared.error;
+        const added = await db.from('workspace_access').insert({auth_user_id:userId, workspace_id:team.data.workspace_id, role:'team_rep', team_id:teamId, active:true});
+        if (added.error) throw added.error;
+      }
+    }
     const {error} = await db.from('app_users').upsert(record, {onConflict:'auth_user_id'});
     if (error) throw error;
   }
 
   async function revokeAccessRecord(userId, email) {
-    const ok = window.confirm(`Revoke KUDOS management access for ${email}?\n\nTheir authentication account will remain, but they will no longer have Rep/Admin controls.`);
+    const ok = window.confirm(`Revoke KUDOS management access for ${email}?\n\nTheir authentication account will remain, but they will no longer have Team leader/Admin controls.`);
     if (!ok) return false;
     const {error} = await db.from('app_users').delete().eq('auth_user_id', userId);
     if (error) throw error;
+    const scopes = await db.from('workspace_access').delete().eq('auth_user_id', userId);
+    if (scopes.error) throw scopes.error;
     return true;
   }
 
@@ -2157,7 +2173,7 @@ if (!READY) {
     if (!email) throw new Error('Enter an email address.');
     if (password.length < 10) throw new Error('Temporary password must be at least 10 characters.');
     if (!['rep','admin','organisation_admin','report_viewer','safety_manager','innovation_manager','recognition_manager'].includes(role)) throw new Error('Choose a valid access role.');
-    if (role === 'rep' && !teamId) throw new Error('Choose a team for the Team Rep.');
+    if (role === 'rep' && !teamId) throw new Error('Choose a team for the Team leader.');
     if (['organisation_admin','report_viewer'].includes(role) && !organisationId) throw new Error('Choose an organisation for this role.');
 
     const {data, error} = await db.functions.invoke('manage-kudos-account', {
@@ -2332,7 +2348,7 @@ if (!READY) {
     root.id = 'kudos-rep-tools';
     root.innerHTML = `
       <div class="card magic-link-card">
-        <h3 style="margin-top:0">Rep / Admin sign in</h3>
+        <h3 style="margin-top:0">Team leader / Admin sign in</h3>
         <p class="challenge-desc">Sign in with the email address and password assigned to your KUDOS management account.</p>
         <form id="kudos-password-login-form" class="admin-invite-form">
           <div class="field"><label>Email</label><input name="email" type="email" required autocomplete="username" placeholder="name@example.com"></div>
@@ -2413,7 +2429,7 @@ if (!READY) {
         ${actingModeBar(ctx, profile, teams, mode, repTeamId)}
         <div class="card">
           <h3 style="margin-top:0">Individual mode</h3>
-          <p class="challenge-desc">Elevated Rep and Admin controls are hidden. KUDOS now behaves as your normal team-member profile.</p>
+          <p class="challenge-desc">Elevated Team leader and Admin controls are hidden. KUDOS now behaves as your normal team-member profile.</p>
           <button class="btn primary" data-kudos-go-home>Go to My KUDOS</button>
         </div>
       `;
@@ -2422,7 +2438,7 @@ if (!READY) {
       if (!teamId) {
         root.innerHTML = `
           ${actingModeBar(ctx, profile, teams, mode, repTeamId)}
-          <div class="notice">A Rep team is required for Rep mode. Switch to Admin mode and assign a Rep team to this account, or select an individual profile attached to a team.</div>
+          <div class="notice">A team is required for Team leader mode. Switch to Admin mode and assign a team to this account, or select an individual profile attached to a team.</div>
         `;
         main.appendChild(root);
       } else {
@@ -2439,7 +2455,7 @@ if (!READY) {
           ${actingModeBar(ctx, profile, teams, mode, repTeamId)}
           <div class="section-title rep-tools-head">
             <div>
-              <h2>${mode === 'admin' ? (isGlobalAdmin ? 'Administrator controls' : 'Organisation Admin controls') : 'Performance Rep controls'}</h2>
+              <h2>${mode === 'admin' ? (isGlobalAdmin ? 'Administrator controls' : 'Organisation Admin controls') : 'Team leader controls'}</h2>
               <p>${mode === 'admin'
                 ? `${isGlobalAdmin ? '<span class="admin-global-badge">WORKSPACE ADMIN</span>' : '<span class="admin-global-badge">SCOPED ADMIN</span>'} • selected management view: ${esc(selectedTeam?.name || 'Team')}`
                 : `${esc(selectedTeam?.name || 'Team')} • team-scoped`}</p>
@@ -2844,7 +2860,7 @@ if (!READY) {
       console.error('KUDOS Rep Tools', err);
       const root = document.getElementById('kudos-rep-tools') || document.createElement('section');
       root.id = 'kudos-rep-tools';
-      root.innerHTML = `<div class="notice">Rep/Admin controls could not be loaded: ${esc(err.message || err)}</div>`;
+      root.innerHTML = `<div class="notice">Team leader/Admin controls could not be loaded: ${esc(err.message || err)}</div>`;
       if (!root.parentNode && main) main.appendChild(root);
     } finally {
       running = false;
