@@ -2455,7 +2455,8 @@ const measureSubtitles={
 };
 
 // One server-authorised window for member Home, Log and the signed-in leader panel.
-function goalMeasure(metric){
+function goalMeasure(metric,part){
+ if(metric==='own')return {title:'My own measure',subtitle:'',factors:part?.factor?[part.factor]:[]};
  if(metric==='reviews')return goalMeasure('shares');
  const match=reviewCatalogue.activities.find(a=>a.activity===(metric==='energy_points'?'burn':metric));
  if(match)return {...match,subtitle:measureSubtitles[metric]};
@@ -2486,7 +2487,7 @@ function submissionUI(body,model,run,home,message){
  function chart(name,parts){
   if(!home)return;
   const {box}=home,plot=box.querySelector('.factor-plot');
-  const spokes=goalSpokes(parts.map(m=>({...goalMeasure(m.metric),target:1,amount:m.progress})));
+  const spokes=goalSpokes(parts.map(m=>({...goalMeasure(m.metric,m),target:1,amount:m.progress})));
   if(!spokes.length)return;
   box.querySelector('header b').textContent=spokes.filter(s=>s.value===1).length+'/'+spokes.length;
   box.querySelector('.spoke-key').textContent=name;
@@ -2502,8 +2503,8 @@ function submissionUI(body,model,run,home,message){
   }
   select(0);
  }
- const partLine=(m,x)=>`<div>${title(m.metric)} · ${fmt(m.weekly??m.target)} ${esc(unit(m.metric))} / week
- ${m.progress==null?'':' · '+spokePct(m.progress)}
+ const partLine=(m,x)=>`<div>${m.metric==='own'?esc(guideAmount('own',m.unit||'',m.target)):title(m.metric)+' · '+fmt(m.weekly??m.target)+' '+esc(unit(m.metric))} / week
+ ${m.progress==null?'':' · '+spokePct(m.progress)}${typeof updateTag==='function'?'<small>'+updateTag(m.metric)+'</small>':''}
  ${x.state==='pending'&&admin?'<small>Suggested '+fmt(m.suggested)+' · '+Math.round(m.target/m.suggested*100)+'%</small>':''}
  ${burnHelp(unit(m.metric),m.target,x.personal&&!staff)}${headspaceLinks(m)}</div>`;
  body.innerHTML=`${home?'':'<small>'+range+'</small>'}<div data-selected-factor></div>
@@ -2511,7 +2512,9 @@ function submissionUI(body,model,run,home,message){
  <p role="status" data-extra-message>${esc(message)}</p>
  ${rows.map(x=>`<section class="extra-item"><b>${esc(x.title)}</b><small>${x.personal?esc(x.name||'Personal'):'Team'} · ${esc(x.state)}</small>
  ${x.measures.map(m=>partLine(m,x)).join('')}
- ${x.weeks?weekTable(x.weeks,options,today()):''}
+ ${x.weeks?weekTable(x.weeks,options,today(),x.measures[0]?.unit):''}
+ ${staff?'':ownLogger(x)}
+ ${!staff&&x.personal&&x.state==='approved'&&x.measures.some(m=>updateMode(m.metric)!=='auto')?reminderLine():''}
  <small>Up to ${x.personal?10:100} points for a full week${x.measures.length>1?' · Shared equally':''}</small>
  ${x===item&&message?guideNext(memory,team):''}
  ${x.state==='approved'?'<small>Starts '+date(x.starts)+(x.points==null?'':' · '+fmt(x.week)+' pts this week · '+fmt(x.points)+' total')+'</small>':''}
@@ -2521,6 +2524,7 @@ function submissionUI(body,model,run,home,message){
  <button type="button" class="btn ghost" data-extra-refresh>Refresh</button>`;
  body.querySelector('[data-extra-refresh]').onclick=()=>run('list');
  for(const b of body.querySelectorAll('[data-review]'))b.onclick=()=>run(b.dataset.review,{id:b.dataset.id});
+ if(!staff){bindOwnLogger(body,rows,run);bindUpdates(body)}
  if(item)chart(item.title,item.measures);
  body.querySelector('[data-copy-kickoff]')?.addEventListener('click',async e=>{
   const note=body.querySelector('[data-copied]');
@@ -2954,7 +2958,7 @@ function bindExtra(staffApi=null,squad=null,home=null){
    if(model.version===2)model.queueLabel=review+' for you · '+(pending.length-review)+' need another admin';
   }
   if(model.version===2&&typeof submissionUI==='function'){
-   const note=({save:'Draft saved',propose:model.auto?'Challenge created. It starts on '+guideDate(model.eligible,true)+'.':'Sent for approval',approve:'Goal approved',return:'Returned for revision'})[op]||'';
+   const note=({save:'Draft saved',propose:model.auto?'Challenge created. It starts on '+guideDate(model.eligible,true)+'.':'Sent for approval',log:'Saved',approve:'Goal approved',return:'Returned for revision'})[op]||'';
    submissionUI(body,model,run,home,note);
    if(note)body.querySelector('[data-extra-message]').scrollIntoView({block:'center'});
    return;
@@ -3551,34 +3555,53 @@ function symbolFor(name){
 }
 // One question at a time, from an aim to a weekly target. The server checks every target again.
 const challengeAims={
+ // Each aim lists every activity KUDOS can count that genuinely helps with it.
  personal:[
   {key:'move',icon:'walk',label:'Move more',help:'Build more activity into each day',name:'Move more',ways:{
-   steps:['Walk more','Every step counts, including runs'],
-   workouts:['Do any exercise','Minutes of any recorded workout'],
-   cycle:['Get out on a bike','Distance from recorded rides']}},
+   steps:['Walk','Every step counts, including runs'],
+   run:['Run','Distance from recorded runs'],
+   cycle:['Cycle','Outdoors or on an indoor bike'],
+   row:['Row','On the water or a machine'],
+   workouts:['Any exercise','Minutes of any workout, such as swimming, gym or a class']}},
   {key:'fitter',icon:'progress',label:'Get fitter',help:'Improve your stamina',name:'Get fitter',ways:{
    run:['Run','Distance from recorded runs'],
-   cycle:['Cycle','Distance from recorded rides'],
-   row:['Row','Distance on the water or a machine'],
-   workouts:['Do workouts','Minutes of classes, circuits, gym or other exercise']}},
+   cycle:['Cycle','Outdoors or on an indoor bike'],
+   row:['Row','On the water or a machine'],
+   steps:['Walk','A good place to start. Pick up the pace as you improve'],
+   workouts:['Do workouts','Minutes of swimming, circuits, classes, gym or other exercise']}},
   {key:'stronger',icon:'lift',label:'Get stronger',help:'Build strength',name:'Get stronger',ways:{
    strength:['Lift weights','Total kg lifted across all your reps'],
-   workouts:['Do strength workouts','Minutes, with no need to count weight']}},
+   workouts:['Do strength workouts','Minutes of bodyweight, circuits or gym. No need to count weight'],
+   row:['Row','Works your legs, back and arms']}},
   {key:'weight',icon:'burn',label:'Lose weight',help:'Burn more energy each week. KUDOS never asks for your weight',name:'Burn more',ways:{
    energy_points:['Burn more calories','Your total daily calories, including rest'],
-   steps:['Walk more','A steady way to burn more'],
-   workouts:['Do workouts','Minutes of any recorded workout']}},
+   steps:['Walk','A steady way to burn more'],
+   run:['Run','Distance from recorded runs'],
+   cycle:['Cycle','Outdoors or on an indoor bike'],
+   row:['Row','On the water or a machine'],
+   workouts:['Do workouts','Minutes of any recorded workout'],
+   strength:['Lift weights','Helps you keep muscle as you lose weight']}},
   {key:'sport',icon:'people',label:'Play more team sports',help:'Get out and play with others',name:'Play more sport',ways:{
-   workouts:['Play team sports','Minutes played. Football, rugby, hockey, netball and more. Other workouts count too']}},
+   workouts:['Play team sports','Minutes played. Football, rugby, hockey, netball and more. Other workouts count too'],
+   run:['Run to get match fit','Distance from recorded runs'],
+   strength:['Lift to get match strong','Total kg lifted across all your reps']}},
   {key:'sleep',icon:'sleep',label:'Sleep better',help:'Get more good nights',name:'Sleep better',ways:{
    sleep:['Get 7 hours or more','Day or night, whenever you sleep'],
-   pauses:['Wind down with a pause','A mindful pause of 3 minutes or more']}},
+   pauses:['Wind down with a pause','A mindful pause of 3 minutes or more'],
+   steps:['Walk more while you’re awake','Being active can help you sleep'],
+   workouts:['Exercise regularly','Leave time to wind down before you sleep']}},
   {key:'stress',icon:'time',label:'Manage stress',help:'Make time to reset',name:'Time to reset',ways:{
    pauses:['Take mindful pauses','A pause of 3 minutes or more, once a day'],
+   sleep:['Protect your sleep','Day or night, whenever you sleep'],
    steps:['Walk it off','Every step counts'],
-   sleep:['Protect your sleep','Day or night, whenever you sleep']}},
-  {key:'skills',icon:'innovation',label:'Improve skills / leadership',help:'Learn, practise or lead',name:'Build my skills',ways:{
-   reviews:['Learn a skill or share one','Learning, coaching, mentoring or leading a session. One a day counts']}}],
+   run:['Run it off','Distance from recorded runs'],
+   cycle:['Get out on a bike','Outdoors or on an indoor bike'],
+   row:['Row','On the water or a machine'],
+   workouts:['Do a workout','Minutes of sport, gym, swimming, yoga or a class']}},
+  {key:'skills',icon:'innovation',label:'Improve skills / leadership',help:'Learn, practise or lead',name:'Build my skills',ways:[
+   ['reviews','Learn something new','Study, practise or shadow someone. One a day counts'],
+   ['reviews','Teach or coach someone','Pass on a skill or mentor a colleague. One a day counts'],
+   ['reviews','Lead something','Run a brief, task or session. One a day counts']]}],
  // CHF works shifts and around crew duty time, so every idea works alone, at any hour, and adds to one total.
  team:[
   {key:'move',icon:'walk',label:'Get everyone moving',help:'Something every member can add to, on any shift',name:'Everyone moving',ways:[
@@ -3586,6 +3609,8 @@ const challengeAims={
    ['steps','Walk before or after shift','A short loop whenever yours starts or ends'],
    ['steps','Walk between tasks','Use a gap in the day or night'],
    ['steps','Walk with your crew','Whoever is on with you, when duty allows'],
+   ['run','Run when it suits','Any distance, on any shift'],
+   ['row','Row when it suits','A few minutes on the machine each visit'],
    ['cycle','Ride to work','Add up everyone’s commute'],
    ['cycle','Bike when it suits','Outdoors or on an indoor bike'],
    ['workouts','Ten-minute mobility','No kit needed. Good after sitting or lifting'],
@@ -3595,6 +3620,7 @@ const challengeAims={
    ['run','Team distance run','Run whenever you can. Every km adds up'],
    ['run','Relay across shifts','Do your leg, then message the next person'],
    ['run','Same route, own time','Everyone runs one route when it suits them'],
+   ['steps','Walk to build up','A good way in for anyone starting out'],
    ['row','Rowing total','Add a few minutes on the machine each visit'],
    ['cycle','Bike total','Outdoors or indoors, at any hour'],
    ['strength','Team lifting total','Add up every kg lifted'],
@@ -3626,6 +3652,8 @@ const challengeAims={
    ['steps','Fresh air break','Get outside once in each shift'],
    ['steps','Check in on a walk','Walk with someone on shift, or call someone who isn’t'],
    ['workouts','Let off steam','A workout after a busy shift'],
+   ['run','Run it off','Any distance, before or after a shift'],
+   ['cycle','Ride it off','Outdoors or indoors, whenever you finish'],
    ['sleep','Protect 7 hours','Whenever your shift lets you sleep']]},
   {key:'skills',icon:'innovation',label:'Build skills / leadership',help:'Teach, learn and lead when your shift allows',name:'Learn and lead',ways:[
    ['reviews','Ten-minute skill lesson','Teach whoever is on shift with you'],
@@ -3641,7 +3669,9 @@ const challengeAims={
    ['workouts','Any exercise counts','Choose what fits your shift'],
    ['steps','Walk before or after shift','A short loop whenever yours starts or ends'],
    ['run','Team distance run','Run whenever you can'],
-   ['cycle','Bike when it suits','Outdoors or indoors']]}
+   ['cycle','Bike when it suits','Outdoors or indoors'],
+   ['row','Row when it suits','On the water or a machine'],
+   ['strength','Team lifting total','Add up every kg lifted']]}
  ]
 };
 const challengeLevels={
@@ -3654,9 +3684,18 @@ const kickoffIdeas=[
  ['One lead per shift','Ask someone on each shift to remind people.','I’d like one person on each shift to help keep this going. Who’s up for it?'],
  ['Buddy up','Pair people across shifts who can check in by message.','Find a buddy on another shift and check in with each other by message.'],
  ['Weekly update','Send one message each week with the team’s progress.','I’ll send an update each week so every shift can see how we’re doing.']];
+// "Something else": the member's own words and their own measure. Same 10 points for a full week as any personal goal.
+const ownMeasures=[['times','Times','Count each time you do it',3],['minutes','Minutes','Time spent on it',60],['km','Kilometres','Distance covered',5],['','Something else','Pages, lengths, meals or anything you can count',5]];
+const ownFactors=['Physical Conditioning','Motivation','Stress','Fatigue','Environment & Equipment','Cognitive Workload'];
+const ownUnit=s=>s.unit===''?(s.word||'').trim().replace(/\s+/g,' '):s.unit;
+const validUnit=u=>/^[a-z][a-z -]{0,18}[a-z]$/i.test(u||'');
+// Things KUDOS already counts. Its own goals can update from the phone.
+const ownMatches=[[/\b(run|runs|running|jog|jogging)\b/i,'move','run','running'],[/\b(walk|walks|walking|steps)\b/i,'move','steps','walking'],[/\b(cycle|cycling|bike|biking)\b/i,'move','cycle','cycling'],[/\b(rowing|rower)\b/i,'move','row','rowing'],[/\b(weights|weightlifting|lifting)\b/i,'stronger','strength','lifting'],[/\b(sleep|sleeping)\b/i,'sleep','sleep','sleep'],[/\b(swim|swimming|gym|yoga|football|rugby|hockey|netball|circuits|workouts?)\b/i,'move','workouts','workouts']];
 const phoneMeasures=new Set(['steps','run','cycle','row','workouts','energy_points','sleep','pauses']);
+const teamUpdateTag=m=>phoneMeasures.has(m)?'Can update from each person’s phone':'Each person adds this';
 const guideMemory=new Map();
 function guideAmount(metric,unit,n){
+ if(metric==='own')return fmt(n)+' '+(n===1?({times:'time',minutes:'minute'}[unit]||unit):unit);
  const v=fmt(n);
  return metric==='energy_points'?v+' burn points':metric==='reviews'?v+(n===1?' activity':' activities'):metric==='workouts'?v+' minutes':v+' '+(n===1&&/s$/.test(unit)?unit.slice(0,-1):unit);
 }
@@ -3669,15 +3708,15 @@ function guideWeeks(model,measures){
   const end=[guideShift(from,6),model.end].sort()[0],start=[from,model.eligible].sort()[1];
   if(start>end)continue;
   weeks.push({start,end,share:days(start,end)/days(from,end),targets:Object.fromEntries(Object.entries(measures).map(([m,n])=>{
-   const km=model.options.find(o=>o.metric===m)?.unit==='km',step=km?10:1;
+   const km=(model.options.find(o=>o.metric===m)?.unit||(m==='own'&&model.ownUnit))==='km',step=km?10:1;
    return [m,Math.max(1/step,Math.round(n*days(start,end)/7*step+1e-9)/step)];
   }))});
  }
  return weeks;
 }
-function weekTable(weeks,options,today){
+function weekTable(weeks,options,today,own=''){
  if(!weeks?.length)return '';
- const keys=Object.keys(weeks[0].targets),unit=m=>options.find(o=>o.metric===m)?.unit||'';
+ const keys=Object.keys(weeks[0].targets),unit=m=>options.find(o=>o.metric===m)?.unit||(m==='own'?own:'');
  const total=m=>Math.round(weeks.reduce((n,w)=>n+w.targets[m],0)*10)/10;
  const row=(w,i)=>`<li ${today&&w.start<=today&&w.end>=today?'aria-current="date"':''}><span>Week ${i+1}<small>${guideDate(w.start)} – ${guideDate(w.end)}</small></span><b>${keys.map(m=>guideAmount(m,unit(m),w.targets[m])).join('<br>')}</b></li>`;
  const current=Math.max(0,weeks.findIndex(w=>today&&w.start<=today&&w.end>=today));
@@ -3687,10 +3726,12 @@ function weekTable(weeks,options,today){
 }
 function challengeGuide(box,model,team,key,submit){
  const kind=team?'team':'personal';
- const fresh=()=>({step:0,aim:null,ways:[],level:1,record:'',idea:0,title:'',custom:{}});
+ const fresh=()=>({step:0,aim:null,ways:[],level:1,record:'',idea:0,title:'',custom:{},own:'',unit:null,word:'',amount:null,factor:''});
  const s=guideMemory.get(key)||fresh();guideMemory.set(key,s);
+ const mine=()=>s.aim==='own';
  const option=m=>model.options.find(o=>o.metric===m);
  const aims=challengeAims[kind].map(a=>({...a,ways:(Array.isArray(a.ways)?a.ways.map(([m,label,help],i)=>({id:m+i,m,label,help})):Object.entries(a.ways).map(([m,[label,help]])=>({id:m,m,label,help}))).filter(w=>option(w.m))})).filter(a=>a.ways.length);
+ if(model.own&&!team)aims.push({key:'own',icon:'tune',label:'Something else',help:'Set your own goal and choose how to measure it',name:'My goal',ways:[]});
  const aim=()=>aims.find(a=>a.key===s.aim);
  const picked=()=>aim().ways.filter(w=>s.ways.includes(w.id));
  const metrics=()=>[...new Set(picked().map(w=>w.m))];
@@ -3701,17 +3742,31 @@ function challengeGuide(box,model,team,key,submit){
  // Button size: about a tenth of the suggestion, rounded down to a 1 or a 5.
  const nudge=m=>{const o=option(m),n=o.suggested/10,p=10**Math.floor(Math.log10(n)+1e-9);return Math.max(+o.increment,Math.round((n>=5*p-1e-9?5:1)*p*10)/10)};
  const measures=()=>Object.fromEntries(metrics().map(m=>[m,target(m)]));
- const steps=()=>['aim','way','level',team?'people':aim()&&metrics().some(m=>phoneMeasures.has(m))?'record':null,'check'].filter(Boolean);
+ const steps=()=>mine()?['aim','idea','measure','amount','helps','ownCheck']:['aim','way','level',team?'people':aim()&&metrics().some(m=>phoneMeasures.has(m))?'record':null,'check'].filter(Boolean);
  const card=(attr,icon,label,help,on)=>`<button type="button" class="guide-card" ${attr} aria-pressed="${on}">${icon?symbolFor(icon):''}<span><b>${label}</b><small>${help}</small></span></button>`;
  const amount=m=>guideAmount(m,option(m).unit,target(m));
  const isLevel=i=>metrics().every(m=>target(m)===levels(m)[i])&&(s.level===i||metrics().some(m=>target(m)!==levels(m)[s.level]));
  const each=n=>{const x=n/model.members;return x<10?Math.max(.1,Math.round(x*10)/10):Math.round(x)};
  const live=()=>(team&&model.members?'<p>If everyone adds their part, that’s about '+metrics().map(m=>guideAmount(m,option(m).unit,each(target(m)))).join(' + ')+' each a week.</p>':'')+
   (metrics().includes('energy_points')?'<p>'+esc(burnHintText(target('energy_points'),!team))+'</p>':'')+weekTable(guideWeeks(model,measures()),model.options);
+ const ownWeeks=()=>guideWeeks({...model,ownUnit:ownUnit(s)},{own:s.amount});
+ const ownGood=n=>Number.isFinite(n)&&n>=1&&n<=999999&&(ownUnit(s)==='km'?Math.abs(n*10-Math.round(n*10))<1e-6:Number.isInteger(n));
+ const ownLive=()=>{const half=ownUnit(s)==='km'?Math.round(s.amount*5)/10:Math.round(s.amount/2);
+  return `<div class="guide-points"><b>How it counts</b><p>A full week earns 10 points for you and your team, like any other goal.${s.amount>1?' '+guideAmount('own',ownUnit(s),half)+' would earn about '+fmt(Math.round(half/s.amount*100)/10)+'.':''} Doing more than your target doesn’t add points.</p></div>`+weekTable(ownWeeks(),model.options,null,ownUnit(s))};
+ const ownHint=()=>{const m=ownMatches.find(([re,a,w])=>re.test(s.own)&&aims.find(x=>x.key===a)?.ways.some(x=>x.m===w));
+  return m?`<div class="guide-points"><p>KUDOS already counts ${m[3]}. That goal can update from your phone.</p><button type="button" class="btn ghost" data-own-switch="${m[1]}:${m[2]}">Use the ${m[3]} goal</button></div>`:''};
  const views={
+  idea:()=>['What’s your goal?',`<label class="guide-name">My goal<input data-own-name maxlength="60" autocomplete="off" placeholder="For example, practise guitar" value="${esc(s.own)}"></label><small>Keep private details out of the name. Admins can see it.</small><div data-own-hint>${ownHint()}</div>`,s.own.trim().length<3],
+  measure:()=>['How will you measure it?','<p>You add this yourself. We can remind you on Fridays and Mondays.</p>'+ownMeasures.map(([u,label,help])=>card(`data-unit="${u}"`,'',label,help,s.unit===u)).join('')+
+   (s.unit===''?`<label class="guide-name">What are you counting?<input data-word maxlength="20" autocomplete="off" autocapitalize="none" placeholder="For example, pages" value="${esc(s.word)}"></label><small>Letters only, up to 20.</small>`:''),!validUnit(ownUnit(s))],
+  amount:()=>['How much each week?',`<div class="guide-own" role="group" aria-label="Weekly target"><span>${esc(s.own)}<small>${esc(ownUnit(s))} a week</small></span><div><button type="button" data-own-step="-1" aria-label="Less">−</button><input data-amount type="number" inputmode="decimal" min="1" max="999999" step="${ownUnit(s)==='km'?.1:1}" value="${s.amount}" aria-label="${esc(ownUnit(s))} a week"><button type="button" data-own-step="1" aria-label="More">+</button></div></div>
+   <small>Choose something you can keep up. You can’t change it once it’s created.</small><p class="guide-limit" role="alert"></p><div data-live>${ownLive()}</div>`,!ownGood(s.amount)],
+  helps:()=>['What will it help most?',ownFactors.map(f=>card(`data-factor="${esc(f)}"`,'',esc(factorCaption(f)),({'Physical Conditioning':'Fitness, strength or health',Motivation:'Drive, purpose or enjoyment',Stress:'Switching off or feeling calmer',Fatigue:'Rest, sleep or energy','Environment & Equipment':'Where you work and what you use','Cognitive Workload':'Focus, learning or being organised'})[f],s.factor===f)).join(''),!s.factor],
+  ownCheck:()=>['Check your goal',`<dl><dt>Goal</dt><dd>${esc(s.own.trim())}</dd><dt>Target</dt><dd>${esc(guideAmount('own',ownUnit(s),s.amount))} a week</dd><dt>Dates</dt><dd>${guideDate(model.eligible,true)} – ${guideDate(model.end,true)}</dd><dt>Supports</dt><dd>${esc(factorCaption(s.factor))}</dd><dt>Worth</dt><dd>Up to ${fmt(Math.round(ownWeeks().reduce((n,w)=>n+w.share,0)*100)/10)} points</dd></dl>
+   ${weekTable(ownWeeks(),model.options,null,ownUnit(s))}<p>You add this yourself. By creating it, you agree to KUDOS using what you log for your points and your team’s. It’s approved automatically. You can’t change it once it’s created.</p>`],
   aim:()=>[team?'What does your team need most right now?':'What do you want to work on?',aims.map(a=>card(`data-aim="${a.key}"`,a.icon,a.label,a.help,s.aim===a.key)).join('')],
   way:()=>[team?'What could people do on any shift?':'How would you like to do it?',
-   (team?'<p>Nobody needs to be there at the same time. Choose one, or mix up to three.</p>':aim().ways.length>1?'<p>Choose one, or mix up to three.</p>':'')+(aim().ways.some(w=>w.m==='sleep')?'<p>Sleep counts from 6pm to 6pm, so it works after a night shift too.</p>':'')+aim().ways.map(w=>card(`data-way="${w.id}"`,'',w.label,w.help+(team?'<em>Counts '+(w.m==='reviews'?'skill activities':w.m==='sleep'?'nights of good sleep':w.m==='workouts'?'workout minutes':w.m==='energy_points'?'burn points':w.m==='strength'?'kg lifted':w.m==='pauses'?'mindful pauses':w.m==='steps'?'steps':'distance in km')+'</em>':''),s.ways.includes(w.id))).join(''),!s.ways.length],
+   (team?'<p>Nobody needs to be there at the same time. Choose one, or mix up to three.</p>':aim().ways.length>1?'<p>Choose one, or mix up to three.</p>':'')+(aim().ways.some(w=>w.m==='sleep')?'<p>Sleep counts from 6pm to 6pm, so it works after a night shift too.</p>':'')+aim().ways.map(w=>card(`data-way="${w.id}"`,'',w.label,w.help+(team?'<em>'+teamUpdateTag(w.m)+' · Counts '+(w.m==='reviews'?'skill activities':w.m==='sleep'?'nights of good sleep':w.m==='workouts'?'workout minutes':w.m==='energy_points'?'burn points':w.m==='strength'?'kg lifted':w.m==='pauses'?'mindful pauses':w.m==='steps'?'steps':'distance in km')+'</em>':'<em>'+updateTag(w.m)+'</em>'),s.ways.includes(w.id))).join(''),!s.ways.length],
   level:()=>[team?'How much does your team do now?':'How much do you do now?',
    (metrics().every(m=>new Set(levels(m)).size===1)?'':challengeLevels[kind].map(([label,help],i)=>card(`data-level="${i}"`,'',label+' · '+metrics().map(m=>guideAmount(m,option(m).unit,levels(m)[i])).join(' + ')+' a week',help,isLevel(i))).join(''))+
    '<h3>Set your own weekly target</h3>'+metrics().map(m=>{const o=option(m),name=esc(goalMeasure(m).title),unit=guideAmount(m,o.unit,2).replace(/^2 /,'');
@@ -3728,7 +3783,7 @@ function challengeGuide(box,model,team,key,submit){
    const factors=[...new Set(metrics().flatMap(m=>goalMeasure(m).factors))].map(factorCaption);
    return [team?'Check your team challenge':'Check your challenge',
     `<label class="guide-name">Name<input data-goal-title maxlength="60" value="${esc(s.title||(team&&s.ways.length===1?picked()[0].label:aim().name))}"></label><small>Keep private details out of the name.</small>
-    <dl><dt>${team?'Together':'Goal'}</dt><dd>${metrics().map(m=>esc(goalMeasure(m).title)+' · '+amount(m)+' a week').join('<br>')}</dd>${team?`<dt>Ideas</dt><dd>${picked().map(w=>w.label).join(' · ')}</dd>`:''}
+    <dl><dt>${team?'Together':'Goal'}</dt><dd>${metrics().map(m=>esc(goalMeasure(m).title)+' · '+amount(m)+' a week<small>'+(team?teamUpdateTag(m):updateTag(m))+'</small>').join('<br>')}</dd>${team?`<dt>Ideas</dt><dd>${picked().map(w=>w.label).join(' · ')}</dd>`:''}
     <dt>Dates</dt><dd>${guideDate(model.eligible,true)} – ${guideDate(model.end,true)}</dd>
     <dt>Supports</dt><dd>${factors.map(esc).join(' · ')}</dd>
     <dt>Worth</dt><dd>Up to ${fmt(points)} ${team?'team ':''}points${metrics().length>1?', shared equally between activities':''}</dd></dl>
@@ -3740,7 +3795,7 @@ function challengeGuide(box,model,team,key,submit){
   const list=steps();s.step=Math.min(s.step,list.length-1);
   if(s.step&&!aim())s.step=0;
   const name=list[s.step],[title,content,blocked]=views[name]();
-  const last=name==='check';
+  const last=name==='check'||name==='ownCheck';
   box.innerHTML=`<section class="guide" aria-label="${team?'Create a team challenge':'Create your challenge'}">
   <div class="guide-progress" role="img" aria-label="Step ${s.step+1} of ${list.length}">${list.map((_,i)=>`<i class="${i<=s.step?'on':''}"></i>`).join('')}</div>
   <h2 tabindex="-1">${title}</h2>${content}
@@ -3749,7 +3804,7 @@ function challengeGuide(box,model,team,key,submit){
   const q=a=>box.querySelectorAll('['+a+']');
   const go=n=>{s.step+=n;draw(true)};
   q('data-aim').forEach(b=>b.onclick=()=>{
-   if(s.aim!==b.dataset.aim){s.aim=b.dataset.aim;s.title='';s.record='';s.custom={};s.level=1;s.ways=aim().ways.length===1?[aim().ways[0].id]:[]}
+   if(s.aim!==b.dataset.aim){s.aim=b.dataset.aim;s.title='';s.record='';s.custom={};s.level=1;s.ways=!mine()&&aim().ways.length===1?[aim().ways[0].id]:[]}
    go(1);
   });
   q('data-way').forEach(b=>b.onclick=()=>{
@@ -3770,9 +3825,19 @@ function challengeGuide(box,model,team,key,submit){
   });
   q('data-record').forEach(b=>b.onclick=()=>{s.record=b.dataset.record;keep('data-record',s.record)});
   q('data-idea').forEach(b=>b.onclick=()=>{s.idea=+b.dataset.idea;keep('data-idea',s.idea)});
+  const ready=ok=>{box.querySelector('[data-guide-next]').disabled=!ok};
+  const named=box.querySelector('[data-own-name]'),word=box.querySelector('[data-word]'),sum=box.querySelector('[data-amount]');
+  const hint=()=>{const h=box.querySelector('[data-own-hint]');h.innerHTML=ownHint();h.querySelector('[data-own-switch]')?.addEventListener('click',e=>{const [a,w]=e.currentTarget.dataset.ownSwitch.split(':');Object.assign(s,{aim:a,ways:[w],title:'',record:'',custom:{},level:1,step:1});draw(true)})};
+  if(named){hint();named.oninput=()=>{s.own=named.value;ready(s.own.trim().length>=3);hint()}}
+  if(word)word.oninput=()=>{s.word=word.value;ready(validUnit(ownUnit(s)))};
+  q('data-unit').forEach(b=>b.onclick=()=>{if(s.unit!==b.dataset.unit){s.unit=b.dataset.unit;s.amount=ownMeasures.find(m=>m[0]===s.unit)[3]}keep('data-unit',s.unit);if(s.unit==='')box.querySelector('[data-word]').focus()});
+  q('data-factor').forEach(b=>b.onclick=()=>{s.factor=b.dataset.factor;keep('data-factor',s.factor)});
+  const sized=()=>{const n=sum.value===''?NaN:+sum.value,ok=ownGood(n);box.querySelector('.guide-limit').textContent=ok?'':ownUnit(s)==='km'?'Choose a number of 1 or more, with up to one decimal place.':'Choose a whole number of 1 or more.';ready(ok);if(ok){s.amount=n;box.querySelector('[data-live]').innerHTML=ownLive()}};
+  if(sum)sum.oninput=sized;
+  q('data-own-step').forEach(b=>b.onclick=()=>{const n=+sum.value||s.amount,by=n>=1000?100:n>=100?10:n>=20?5:1;sum.value=Math.max(1,Math.min(999999,Math.round((n+b.dataset.ownStep*by)*10)/10));sized()});
   const field=box.querySelector('[data-goal-title]'),next=box.querySelector('[data-guide-next]');
   if(field)field.oninput=()=>{s.title=field.value;next.disabled=field.value.trim().length<3};
-  if(next)next.onclick=()=>last?submit({title:(field.value||'').trim(),measures:measures()}):go(1);
+  if(next)next.onclick=()=>last&&mine()?submit({title:s.own.trim().replace(/\s+/g,' '),own:{target:s.amount,unit:ownUnit(s),factor:s.factor}}):last?submit({title:(field.value||'').trim(),measures:measures()}):go(1);
   box.querySelector('[data-guide-back]')?.addEventListener('click',()=>go(-1));
   if(focus){const h=box.querySelector('h2');h.focus({preventScroll:true});box.querySelector('.guide').scrollIntoView({block:'nearest'})}
  }
@@ -3784,6 +3849,7 @@ function challengeGuide(box,model,team,key,submit){
 function guideNext(key,team){
  const s=guideMemory.get(key);
  if(!s?.aim)return '';
+ if(s.aim==='own')return '';
  if(team){const [label,,message]=kickoffIdeas[s.idea],a=challengeAims.team.find(x=>x.key===s.aim),ideas=a.ways.filter(([m],i)=>s.ways.includes(m+i)).map(w=>w[1]);return `<div class="guide-next"><b>${label}</b><p>“We’ve started a team challenge: ${ideas.join(', ')}. ${message}”</p><button type="button" class="btn ghost" data-copy-kickoff>Copy message</button><span role="status" data-copied></span></div>`}
  if(s.record!=='phone')return '';
  const on=typeof backgroundSelection==='function'&&background.consent?backgroundSelection().map(r=>r.metric):[];
